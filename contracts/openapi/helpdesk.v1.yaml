@@ -6,6 +6,57 @@ info:
 servers:
   - url: /api/v1
 paths:
+  /setup:
+    get:
+      operationId: getSetupAvailability
+      summary: Read whether the first-run setup is available
+      responses:
+        "200":
+          description: Availability of the operator-authorized initial setup.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available]
+                properties:
+                  available: { type: boolean }
+    post:
+      operationId: initializeInstallation
+      summary: Create the first administrator, workspace, and web chat inbox
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [setup_token, workspace_name, email, password]
+              properties:
+                setup_token: { type: string, writeOnly: true }
+                workspace_name: { type: string, minLength: 1, maxLength: 120 }
+                email: { type: string, format: email, maxLength: 254 }
+                password: { $ref: "#/components/schemas/NewAgentPassword" }
+      responses:
+        "201":
+          description: Initial administrator session and IDs for the workspace and its default inbox.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/WorkspaceSession"
+                  - type: object
+                    required: [inbox_id]
+                    properties:
+                      inbox_id: { $ref: "#/components/schemas/Id" }
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
   /agent/sessions:
     post:
       operationId: createAgentSession
@@ -103,6 +154,207 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /workspaces/{workspace_id}/inboxes:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      operationId: listWorkspaceInboxes
+      summary: List web chat inboxes as a workspace administrator
+      security:
+        - AgentBearer: []
+      responses:
+        "200":
+          description: Web chat inboxes in the workspace.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [inboxes]
+                properties:
+                  inboxes:
+                    type: array
+                    items: { $ref: "#/components/schemas/Inbox" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createWorkspaceInbox
+      summary: Create a web chat inbox as a workspace administrator
+      security:
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        "201":
+          description: Created inbox. Use its ID in the website widget snippet.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [inbox]
+                properties:
+                  inbox: { $ref: "#/components/schemas/Inbox" }
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/invitations:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      operationId: listWorkspaceInvitations
+      summary: List invitations as a workspace administrator
+      security:
+        - AgentBearer: []
+      responses:
+        "200":
+          description: Invitation records and current status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invitations]
+                properties:
+                  invitations:
+                    type: array
+                    items: { $ref: "#/components/schemas/Invitation" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: issueWorkspaceInvitation
+      summary: Issue a one-use workspace invitation as an administrator
+      security:
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                role:
+                  $ref: "#/components/schemas/MemberRole"
+                  default: agent
+      responses:
+        "201":
+          description: The new invitation and its token, shown at issuance.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invitation, invitation_token]
+                properties:
+                  invitation: { $ref: "#/components/schemas/Invitation" }
+                  invitation_token: { type: string }
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/invitations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    delete:
+      operationId: revokeWorkspaceInvitation
+      summary: Revoke a pending invitation as a workspace administrator
+      security:
+        - AgentBearer: []
+      responses:
+        "204":
+          description: Revoked or previously revoked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /invitations/preview:
+    post:
+      operationId: previewInvitation
+      summary: Read the workspace and account bound to a valid invitation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvitationToken" }
+      responses:
+        "200":
+          description: Invitation details. Existing invitees must sign in before accepting.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workspace_name, email, role, requires_sign_in]
+                properties:
+                  workspace_name: { type: string }
+                  email: { type: string, format: email }
+                  role: { $ref: "#/components/schemas/MemberRole" }
+                  requires_sign_in: { type: boolean }
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /invitations/accept:
+    post:
+      operationId: acceptInvitation
+      summary: Join a workspace with an invitation
+      security:
+        - {}
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/InvitationToken"
+                - type: object
+                  properties:
+                    password:
+                      $ref: "#/components/schemas/NewAgentPassword"
+                      description: Required for a new account. Existing accounts authenticate with a bearer token.
+      responses:
+        "200":
+          description: Session for the invited team member and the joined workspace ID.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceSession" }
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "403":
+          description: Sign in to the existing account for the invited email address.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
   /visitor/conversation/messages:
     get:
       operationId: listVisitorMessages
@@ -481,6 +733,11 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
+    Conflict:
+      description: The operation conflicts with the current resource state.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
   schemas:
     Id:
       type: string
@@ -494,6 +751,40 @@ components:
     MemberRole:
       type: string
       enum: [admin, agent]
+    NewAgentPassword:
+      type: string
+      format: password
+      minLength: 12
+      maxLength: 72
+      description: A password encoded in at most 72 bytes.
+      writeOnly: true
+    WorkspaceSession:
+      type: object
+      required: [token, expires_at, workspace_id]
+      properties:
+        token: { type: string }
+        expires_at: { type: string, format: date-time }
+        workspace_id: { $ref: "#/components/schemas/Id" }
+    Inbox:
+      type: object
+      required: [id, name]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+    InvitationToken:
+      type: object
+      required: [invitation_token]
+      properties:
+        invitation_token: { type: string, writeOnly: true }
+    Invitation:
+      type: object
+      required: [id, email, role, status, expires_at]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        email: { type: string, format: email }
+        role: { $ref: "#/components/schemas/MemberRole" }
+        status: { type: string, enum: [pending, accepted, revoked, expired] }
+        expires_at: { type: string, format: date-time }
     ConversationStatus:
       type: string
       enum: [open, resolved]

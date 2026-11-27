@@ -3,9 +3,18 @@ Rails.application.routes.draw do
 
   namespace :api do
     namespace :v1 do
+      get "setup", to: "setup#show"
+      post "setup", to: "setup#create"
       post "agent/sessions", to: "agent_sessions#create"
       get "agent/workspaces", to: "agent_workspaces#index"
       get "workspaces/:workspace_id/members", to: "agent_workspaces#members"
+      get "workspaces/:workspace_id/inboxes", to: "inboxes#index"
+      post "workspaces/:workspace_id/inboxes", to: "inboxes#create"
+      get "workspaces/:workspace_id/invitations", to: "workspace_invitations#index"
+      post "workspaces/:workspace_id/invitations", to: "workspace_invitations#create"
+      delete "workspaces/:workspace_id/invitations/:id", to: "workspace_invitations#destroy"
+      post "invitations/preview", to: "invitations#preview"
+      post "invitations/accept", to: "invitations#accept"
       post "inboxes/:inbox_id/visitor_sessions", to: "visitor_sessions#create"
       get "visitor/conversation/messages", to: "visitor_messages#index"
       post "visitor/conversation/messages", to: "visitor_messages#create"

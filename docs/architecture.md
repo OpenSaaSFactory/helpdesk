@@ -30,8 +30,13 @@ PostgreSQL이 상담 상태와 메시지 기록의 기준이다. 방문자 세�
 
 전화와 문자 발신은 선택형 어댑터 프로세스로 요청한다. 연결된 워크스페이스의 관리자가 사용하며, 접수 결과와 서명 검증을 거친 수신 이벤트는 Helpdesk의 채널 이력에 저장한다. 웹 채팅은 기본 Compose로 실행한다. [채널 커넥터 계약](../contracts/connectors/README.md)
 
+## 첫 실행과 팀원 관리
+
+Next.js가 최초 관리자 설정과 팀원 수락 화면을 제공한다. Rails는 설치 상태를 잠그고 초기 계정과 상담함을 PostgreSQL에 저장한다. 관리자 초대는 워크스페이스에 묶이고, 발급한 일회용 링크로 전달한다. [초기 설정과 팀원 초대](specs/onboarding.md)
+
 ## 설계 근거와 계약
 
 - [런타임 책임과 배포 단위](adr/0001-runtime-boundaries.md)
 - [선택형 채널 커넥터](adr/0002-optional-channel-connectors.md)
+- [첫 관리자 설정 권한과 초대 링크](adr/0003-installation-bootstrap-and-invitations.md)
 - [HTTP API와 커넥터 계약](../contracts/README.md)

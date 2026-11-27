@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_27_000200) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_27_000400) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -38,8 +38,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_000200) do
     t.index ["initiator_id"], name: "index_channel_actions_on_initiator_id"
     t.index ["workspace_id", "created_at", "id"], name: "index_channel_actions_on_workspace_id_and_created_at_and_id"
     t.index ["workspace_id", "request_id"], name: "index_channel_actions_on_workspace_id_and_request_id", unique: true
-    t.check_constraint "kind::text = ANY (ARRAY['sms'::character varying, 'call'::character varying]::text[])", name: "channel_actions_valid_kind"
-    t.check_constraint "status::text = ANY (ARRAY['dispatching'::character varying, 'accepted'::character varying, 'rejected'::character varying, 'unknown'::character varying]::text[])", name: "channel_actions_valid_status"
+    t.check_constraint "kind::text = ANY (ARRAY['sms'::character varying::text, 'call'::character varying::text])", name: "channel_actions_valid_kind"
+    t.check_constraint "status::text = ANY (ARRAY['dispatching'::character varying::text, 'accepted'::character varying::text, 'rejected'::character varying::text, 'unknown'::character varying::text])", name: "channel_actions_valid_status"
   end
 
   create_table "channel_events", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -65,7 +65,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_000200) do
     t.index ["workspace_id", "assignee_id"], name: "index_conversations_on_workspace_id_and_assignee_id", where: "(assignee_id IS NOT NULL)"
     t.index ["workspace_id", "created_at", "id"], name: "index_conversations_on_workspace_id_and_created_at_and_id"
     t.index ["workspace_id", "id"], name: "index_conversations_on_workspace_id_and_id", unique: true
-    t.check_constraint "status::text = ANY (ARRAY['open'::character varying, 'resolved'::character varying]::text[])", name: "conversations_valid_status"
+    t.check_constraint "status::text = ANY (ARRAY['open'::character varying::text, 'resolved'::character varying::text])", name: "conversations_valid_status"
   end
 
   create_table "inboxes", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -74,6 +74,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_000200) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["workspace_id", "id"], name: "index_inboxes_on_workspace_id_and_id", unique: true
+  end
+
+  create_table "installation_states", force: :cascade do |t|
+    t.datetime "completed_at"
+    t.check_constraint "id = 1", name: "installation_states_singleton"
   end
 
   create_table "memberships", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -139,6 +144,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_000200) do
     t.index ["workspace_id", "inbox_id", "id"], name: "index_visitor_sessions_on_workspace_id_and_inbox_id_and_id", unique: true
   end
 
+  create_table "workspace_invitations", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "workspace_id", null: false
+    t.string "email", limit: 254, null: false
+    t.string "role", default: "agent", null: false
+    t.string "token_digest", limit: 64, null: false
+    t.datetime "expires_at", null: false
+    t.datetime "accepted_at"
+    t.datetime "revoked_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["token_digest"], name: "index_workspace_invitations_on_token_digest", unique: true
+    t.index ["workspace_id", "email"], name: "index_workspace_invitations_on_workspace_and_email"
+    t.check_constraint "accepted_at IS NULL OR revoked_at IS NULL", name: "workspace_invitations_terminal_state"
+    t.check_constraint "role::text = ANY (ARRAY['admin'::character varying, 'agent'::character varying]::text[])", name: "workspace_invitations_valid_role"
+  end
+
   create_table "workspaces", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.string "name", null: false
     t.datetime "created_at", null: false
@@ -159,4 +180,5 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_000200) do
   add_foreign_key "outbox_events", "conversations", column: ["workspace_id", "conversation_id"], primary_key: ["workspace_id", "id"]
   add_foreign_key "outbox_events", "messages", column: ["workspace_id", "conversation_id", "message_id"], primary_key: ["workspace_id", "conversation_id", "id"]
   add_foreign_key "visitor_sessions", "inboxes", column: ["workspace_id", "inbox_id"], primary_key: ["workspace_id", "id"]
+  add_foreign_key "workspace_invitations", "workspaces"
 end

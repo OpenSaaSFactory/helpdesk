@@ -9,32 +9,9 @@ docker compose up --build --wait
 curl --fail --silent http://127.0.0.1:3001/up
 ```
 
-## 빈 데이터베이스에 상담 채널 만들기
+## 첫 관리자와 웹 상담함 만들기
 
-Rails 콘솔에서 신규 워크스페이스, 웹 채팅 상담함, 상담원 계정을 만든다.
-
-```sh
-docker compose exec backend bin/rails console
-```
-
-콘솔에서 아래 두 줄을 실행하고 프롬프트에 테스트 계정 비밀번호를 입력한다.
-
-```ruby
-require "io/console"
-password = IO.console.getpass("Agent password: "); nil
-```
-
-그다음 워크스페이스와 상담함의 ID를 확인한다.
-
-```ruby
-Workspace.transaction do
-  workspace = Workspace.create!(name: "Support")
-  inbox = Inbox.create!(workspace: workspace, name: "Web chat")
-  user = User.create!(email: "support@example.test", password: password)
-  Membership.create!(workspace: workspace, user: user, role: "admin")
-  puts({ workspace_id: workspace.id, inbox_id: inbox.id }.to_json)
-end
-```
+최초 배포 때 `HELPDESK_SETUP_TOKEN`을 설정하고 브라우저에서 최초 관리자와 기본 상담함을 생성한다. 관리자는 워크스페이스 설정에서 위젯 코드를 복사하고 팀원에게 보낼 초대 링크를 발급한다. 기존 서버는 일반 로그인 화면을 사용한다. [설치 순서](../../README.md) · [온보딩 명세](../../docs/specs/onboarding.md)
 
 ## 첫 상담 메시지
 

@@ -138,6 +138,8 @@ ul, ol { padding: 0; margin: 0; list-style: none; }
 .signin-card button { min-height: 46px; margin-top: 13px; }
 .signin-mobile-brand { display: none; }
 .form-error { color: var(--error); font-size: 14px; padding-block: 7px; }
+.field-hint { color: var(--muted); font-size: 13px; }
+.auth-back-link { margin-top: 15px; text-decoration: none; }
 
 .console { height: 100dvh; overflow: hidden; display: grid; grid-template-columns: 232px minmax(0, 1fr); }
 .sidebar {
@@ -360,6 +362,40 @@ ul, ol { padding: 0; margin: 0; list-style: none; }
 .channel-history li span, .channel-history li time { color: var(--muted); }
 .channel-history li time { flex-shrink: 0; font-size: 11px; }
 .channel-event-body { white-space: pre-wrap; }
+
+.workspace-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.workspace-settings .channel-card { min-width: 0; }
+.workspace-settings input, .workspace-settings select {
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #bdcccc;
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.workspace-settings .settings-heading { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.workspace-settings .settings-heading .icon-button { margin-top: -8px; }
+.settings-notice { margin-top: 14px; }
+.settings-list { margin-top: 16px; }
+.settings-list li { padding-block: 13px; border-top: 1px solid var(--rule); }
+.settings-list h3 { margin: 0 0 8px; display: flex; align-items: center; gap: 7px; font-size: 14px; overflow-wrap: anywhere; }
+.settings-copy label { color: var(--muted); font-size: 13px; font-weight: 630; }
+.settings-copy-value { margin-top: 4px; display: flex; align-items: start; gap: 7px; }
+.settings-copy-value input, .settings-copy-value textarea {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  background: var(--canvas);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+.settings-copy-value textarea { overflow-wrap: anywhere; }
+.settings-copy p, .issued-invitation > p { margin-top: 6px; }
+.issued-invitation { margin-top: 14px; padding: 11px; border-radius: 7px; background: var(--primary-tint); }
+.invitation-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.invitation-list li > div { min-width: 0; overflow-wrap: anywhere; }
+.invitation-list .secondary-button { min-height: 34px; padding: 5px 8px; font-size: 13px; }
 
 @media (width <= 1100px) {
   .console { grid-template-columns: 192px minmax(0, 1fr); }

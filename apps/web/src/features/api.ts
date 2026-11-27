@@ -59,6 +59,7 @@ export async function api<T>(
     cache: "no-store",
   });
   if (!response.ok) throw new ApiError(response.status);
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 

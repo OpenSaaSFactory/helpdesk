@@ -44,7 +44,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    environment: *rails-environment
+    environment:
+      <<: *rails-environment
+      HELPDESK_SETUP_TOKEN: ${HELPDESK_SETUP_TOKEN:-}
     command: ["/bin/sh", "-c", "bin/rails db:prepare && exec bin/rails server -b 0.0.0.0"]
     healthcheck:
       test:

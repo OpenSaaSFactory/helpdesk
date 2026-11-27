@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Inbox as InboxIcon, LogOut, MessageCircle, Radio, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronRight, Inbox as InboxIcon, LogOut, MessageCircle, Radio, RefreshCw, Settings } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { api, ApiError, collection, type Conversation, conversationPath, type Member, type Workspace } from "./api";
 import { HelpdeskBrand } from "./brand";
@@ -6,8 +6,10 @@ import { ChannelPanel, channelPath } from "./channel-panel";
 import { ConversationDetail, visitorLabel } from "./conversation-detail";
 import { useInboxResource } from "./use-inbox-resource";
 import { type ConnectionState, useInboxStream } from "./use-inbox-stream";
+import { WorkspaceSettings } from "./workspace-settings";
 
 type Filter = "all" | "open" | "resolved";
+type View = "inbox" | "channel" | "settings";
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "전체" },
   { key: "open", label: "진행 중" },
@@ -31,17 +33,19 @@ function StatusLabel({ connection }: { connection: ConnectionState }) {
   );
 }
 
-export function Inbox({ token, email, expire, signOut }: {
+export function Inbox({ token, email, initialWorkspaceId, startInSettings, expire, signOut }: {
   token: string;
   email: string;
+  initialWorkspaceId?: string;
+  startInSettings: boolean;
   expire: () => void;
   signOut: () => void;
 }) {
-  const [requestedWorkspace, setRequestedWorkspace] = useState("");
+  const [requestedWorkspace, setRequestedWorkspace] = useState(initialWorkspaceId ?? "");
   const [selectedId, setSelectedId] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [mobileDetail, setMobileDetail] = useState(false);
-  const [channelSelected, setChannelSelected] = useState(false);
+  const [requestedView, setRequestedView] = useState<View>(startInSettings ? "settings" : "inbox");
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
 
@@ -61,8 +65,11 @@ export function Inbox({ token, email, expire, signOut }: {
       throw error;
     }
   }, [workspaceId, token]);
-  const channelAccess = useInboxResource(workspace?.role === "admin" ? workspaceId : "", 0, loadChannelAccess, expire);
-  const showChannel = Boolean(channelAccess.value && channelSelected);
+  const canManageWorkspace = workspace?.role === "admin";
+  const channelAccess = useInboxResource(canManageWorkspace ? workspaceId : "", 0, loadChannelAccess, expire);
+  const showChannel = Boolean(channelAccess.value && requestedView === "channel");
+  const showSettings = canManageWorkspace && requestedView === "settings";
+  const showInbox = !showSettings && !showChannel;
 
   const loadConversations = useCallback((signal: AbortSignal) => {
     return collection<"conversations", Conversation>(conversationPath(workspaceId), "conversations", token, signal);
@@ -92,7 +99,7 @@ export function Inbox({ token, email, expire, signOut }: {
     setSelectedId("");
     setFilter("all");
     setMobileDetail(false);
-    setChannelSelected(false);
+    setRequestedView("inbox");
   }
 
   function changeFilter(value: Filter) {
@@ -117,14 +124,20 @@ export function Inbox({ token, email, expire, signOut }: {
           </span>
         </div>
         <nav aria-label="상담 도구" className="side-nav">
-          <button className="side-link" type="button" aria-current={showChannel ? undefined : "page"}
-            onClick={() => { setChannelSelected(false); changeFilter("all"); }}>
+          <button className="side-link" type="button" aria-current={showInbox ? "page" : undefined}
+            onClick={() => { setRequestedView("inbox"); changeFilter("all"); }}>
             <InboxIcon size={18} aria-hidden="true" /> 상담함
           </button>
           {channelAccess.value && (
             <button className="side-link" type="button" aria-current={showChannel ? "page" : undefined}
-              data-testid="external-channels" onClick={() => setChannelSelected(true)}>
+              data-testid="external-channels" onClick={() => setRequestedView("channel")}>
               <Radio size={18} aria-hidden="true" /> 외부 채널
+            </button>
+          )}
+          {canManageWorkspace && (
+            <button className="side-link" type="button" aria-current={showSettings ? "page" : undefined}
+              data-testid="workspace-settings" onClick={() => setRequestedView("settings")}>
+              <Settings size={18} aria-hidden="true" /> 워크스페이스 설정
             </button>
           )}
         </nav>
@@ -140,21 +153,31 @@ export function Inbox({ token, email, expire, signOut }: {
       <main className="dashboard">
         <header className="topbar">
           <div>
-            <h1>{showChannel ? "외부 채널" : "상담함"}</h1>
+            <h1>{showSettings ? "워크스페이스 설정" : showChannel ? "외부 채널" : "상담함"}</h1>
             {workspace && <span className="topbar-workspace">{workspace.name}</span>}
           </div>
           <div>
             {workspaceId && <StatusLabel connection={connection} />}
             {channelAccess.value && (
-              <button className="icon-button mobile-channel-button" type="button" onClick={() => setChannelSelected(!showChannel)}
+              <button className="icon-button mobile-channel-button" type="button"
+                onClick={() => setRequestedView(showChannel ? "inbox" : "channel")}
                 aria-label={showChannel ? "상담함" : "외부 채널"}>
                 {showChannel ? <InboxIcon size={18} /> : <Radio size={18} />}
+              </button>
+            )}
+            {canManageWorkspace && (
+              <button className="icon-button mobile-channel-button" type="button"
+                data-testid="workspace-settings-mobile" onClick={() => setRequestedView(showSettings ? "inbox" : "settings")}
+                aria-label={showSettings ? "상담함" : "워크스페이스 설정"}>
+                {showSettings ? <InboxIcon size={18} aria-hidden="true" /> : <Settings size={18} aria-hidden="true" />}
               </button>
             )}
           </div>
         </header>
 
-        {showChannel ? (
+        {showSettings ? (
+          <WorkspaceSettings key={workspaceId} workspaceId={workspaceId} token={token} expire={expire} />
+        ) : showChannel ? (
           <ChannelPanel key={workspaceId} workspaceId={workspaceId} token={token} expire={expire} />
         ) : <div className="inbox-grid">
           <section className="conversation-list" aria-label="상담 목록">
