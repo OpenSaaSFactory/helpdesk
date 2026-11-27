@@ -29,6 +29,10 @@ type AdditionalHistory = {
 };
 
 const historyDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
+const deliveryLabels = {
+  pending: "대기", excluded: "발송 제외", accepted: "SMTP 접수", failed: "실패", unknown: "결과 불명",
+};
+type Delivery = { status: keyof typeof deliveryLabels | null; masked_email: string | null };
 
 export function CustomerPanel({ conversationId, path, token, revision, expire, openConversation }: {
   conversationId: string;
@@ -44,6 +48,9 @@ export function CustomerPanel({ conversationId, path, token, revision, expire, o
     api<CustomerHistory>(path + "/customer?limit=20", { token, signal }),
   [path, token]);
   const history = useInboxResource(conversationId, revision, load, expire);
+  const loadDelivery = useCallback((signal: AbortSignal) =>
+    api<Delivery>(path + "/customer_reply_delivery", { token, signal }), [path, token]);
+  const delivery = useInboxResource(conversationId, revision, loadDelivery, expire).value;
   const [additional, setAdditional] = useState<AdditionalHistory>();
   const [moreError, setMoreError] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
@@ -114,6 +121,12 @@ export function CustomerPanel({ conversationId, path, token, revision, expire, o
                 </dl>
               )}
             </>
+          )}
+          {delivery && (delivery.status || delivery.masked_email) && (
+            <dl className="customer-reply-delivery" data-testid="customer-reply-delivery">
+              <dt>답변 이메일</dt><dd>{delivery.status ? deliveryLabels[delivery.status] : "수신 신청됨"}</dd>
+              {delivery.masked_email && <><dt>수신 주소</dt><dd>{delivery.masked_email}</dd></>}
+            </dl>
           )}
         </section>
         {history.value && (

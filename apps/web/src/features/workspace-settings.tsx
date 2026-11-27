@@ -1,9 +1,10 @@
 import { Copy, Inbox, KeyRound, Plus, RefreshCw, UserPlus } from "lucide-react";
 import { type FormEvent, useCallback, useId, useState } from "react";
 import { api, ApiError } from "./api";
+import { CustomerReplySettings, type CustomerReplySettingsValue } from "./customer-reply-settings";
 import { useInboxResource } from "./use-inbox-resource";
 
-type WebInbox = { id: string; name: string; identity_source_id?: string | null };
+type WebInbox = { id: string; name: string; identity_source_id?: string | null; customer_reply_notifications?: CustomerReplySettingsValue };
 type IdentitySource = { id: string; name: string };
 type IssuedIdentityKey = { identity_source: IdentitySource; signing_key: string };
 type Role = "admin" | "agent";
@@ -247,7 +248,7 @@ export function WorkspaceSettings({ workspaceId, token, expire }: {
         {inboxes.loading && <p className="field-hint settings-notice" role="status">상담함을 불러오는 중입니다.</p>}
         {inboxes.failed && <p className="form-error" role="alert">상담함 목록을 불러오지 못했습니다.</p>}
         <ul className="settings-list" aria-label="웹 상담함 설치 코드">
-          {inboxes.value?.map(({ id, name, identity_source_id }) => {
+          {inboxes.value?.map(({ id, name, identity_source_id, customer_reply_notifications }) => {
             const snippet = `<script defer src="${window.location.origin}/widget/embed.js"\n  data-inbox-id="${id}"></script>`;
             return (
               <li key={id}>
@@ -264,6 +265,10 @@ export function WorkspaceSettings({ workspaceId, token, expire }: {
                     {identitySources.value?.map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}
                   </select>
                 </div>
+                {customer_reply_notifications && (
+                  <CustomerReplySettings inboxId={id} base={base} token={token} settings={customer_reply_notifications}
+                    memberInbox={Boolean(identity_source_id)} expire={expire} reload={() => setInboxRevision(value => value + 1)} />
+                )}
               </li>
             );
           })}

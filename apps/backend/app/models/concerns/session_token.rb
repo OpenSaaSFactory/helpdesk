@@ -9,12 +9,16 @@ module SessionToken
 
   class_methods do
     def authenticate(token)
-      return unless token.is_a?(String) && token.ascii_only? && TOKEN_PATTERN.match?(token)
+      return unless valid_token?(token)
 
       where("expires_at > ?", Time.current).find_by(token_digest: digest(token))
     end
 
     private
+
+    def valid_token?(token)
+      token.is_a?(String) && token.ascii_only? && TOKEN_PATTERN.match?(token)
+    end
 
     def issue_token!(expires_in:, **attributes)
       token = SecureRandom.urlsafe_base64(TOKEN_BYTES)

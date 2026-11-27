@@ -1,4 +1,5 @@
 import { subscribeToConversation } from "./cable.js";
+import { createReplyEmail } from "./reply-email.js";
 
 const protocol = "opensaasfactory.helpdesk";
 const options = new URLSearchParams(location.hash.slice(1));
@@ -19,11 +20,20 @@ const retry = document.querySelector("[data-retry]");
 const timeFormat = new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit" });
 
 const messagePath = "/api/v1/visitor/conversation/messages";
+const replyReferencePattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.[A-Za-z0-9_-]{43}$/;
 const reconcileInterval = 30000;
 const rendered = new Map();
 const pendingRevocations = new Map();
 let view;
 let visible = false;
+let activitySequence = 0;
+let scrollCheck = 0;
+const activityTab = messageId();
+const replyEmail = createReplyEmail(request, available => {
+  if (!view) return;
+  view.notificationAvailable = available;
+  reportActivity(view, available);
+});
 
 class RequestError extends Error {
   constructor(status, token) {
@@ -54,7 +64,7 @@ function updateNotice(text = "", canRetry = false) {
 }
 
 function updateComposer() {
-  input.disabled = !validSession(view?.session) || view.sending || view.starting;
+  input.disabled = !validSession(view?.session) || view.sending || view.starting || view.replyBlocked;
   submit.disabled = input.disabled || !input.value.trim();
   submit.textContent = view?.sending ? "전송 중" : "보내기";
   memberBadge.hidden = !view?.member || !validSession(view.session);
@@ -110,6 +120,60 @@ function clearHistory(context) {
   intro.hidden = false;
 }
 
+function latestVisibleReply() {
+  const area = transcript.getBoundingClientRect();
+  const replies = messages.querySelectorAll('[data-sender-type="agent"]');
+  for (let index = replies.length - 1; index >= 0; index -= 1) {
+    const item = replies[index];
+    const bounds = item.querySelector(".message-content").getBoundingClientRect();
+    if (bounds.bottom > Math.max(0, area.top) && bounds.top < Math.min(window.innerHeight, area.bottom)) {
+      return item.dataset.messageId;
+    }
+  }
+}
+
+function reportActivity(context, open = true, heartbeat = false) {
+  if (!context) return;
+
+  const selected = context.conversation?.id;
+  const token = context.session?.token;
+  const active = open && context === view && visible && document.visibilityState === "visible" &&
+    context.notificationAvailable && !context.replyBlocked && selected && validSession(context.session);
+  let current = context.activity;
+
+  if (current && (!active || current.id !== selected || current.token !== token)) {
+    context.activity = undefined;
+    void request(`/api/v1/visitor/conversations/${current.id}/reply_presence`, {
+      token: current.token, method: "PATCH", keepalive: true,
+      body: { tab_id: activityTab, sequence: ++activitySequence, active: false },
+    }).catch(() => {});
+    current = undefined;
+  }
+  if (!active) return;
+
+  const messageId = latestVisibleReply();
+  if (current && !heartbeat && (!messageId || current.messageId === messageId)) return;
+
+  const body = { tab_id: activityTab, sequence: ++activitySequence, active: true };
+  if (messageId) body.message_id = messageId;
+  const activity = { id: selected, token, messageId: messageId ?? current?.messageId };
+  context.activity = activity;
+  void request(`/api/v1/visitor/conversations/${selected}/reply_presence`, {
+    token, method: "PATCH", body,
+  }).catch(() => {
+    if (context.activity === activity) activity.messageId = undefined;
+  });
+}
+
+function notificationContext(context) {
+  if (!context.conversation || !validSession(context.session) || context.replyBlocked) {
+    replyEmail.clear();
+    return;
+  }
+  replyEmail.sync({ id: context.conversation.id, token: context.session.token, signal: context.controller.signal });
+  reportActivity(context);
+}
+
 function revokeMemberSession(session) {
   if (!validSession(session) || pendingRevocations.has(session.token)) return;
   pendingRevocations.set(session.token, { expiresAt: Date.parse(session.expires_at), inFlight: false });
@@ -134,8 +198,9 @@ function flushRevocations() {
   }
 }
 
-function replaceView({ member, generation, session }) {
+function replaceView({ member, generation, session, replyReference }) {
   if (view) {
+    reportActivity(view, false);
     disconnectSocket(view);
     clearTimeout(view.expiryTimer);
     view.controller.abort();
@@ -143,6 +208,7 @@ function replaceView({ member, generation, session }) {
   }
   view = {
     member,
+    replyReference,
     generation: generation ?? 0,
     session: !member && validSession(session) ? session : undefined,
     controller: new AbortController(),
@@ -153,6 +219,7 @@ function replaceView({ member, generation, session }) {
     lastHistoryRead: 0,
   };
   input.value = "";
+  replyEmail.clear();
   updateNotice();
   clearHistory(view);
   updateComposer();
@@ -161,18 +228,25 @@ function replaceView({ member, generation, session }) {
 function handleVisibility(open) {
   visible = open;
   if (!open) {
-    if (view.member) replaceView({ member: true, generation: view.generation });
+    reportActivity(view, false);
+    if (view.member) replaceView({ member: true, generation: view.generation, replyReference: view.replyReference });
     else disconnectSocket(view);
     return;
+  }
+  if (view.replyBlocked) {
+    replaceView({ member: view.member, generation: view.generation, session: view.session });
   }
   connectSocket(view);
   requestSync(view);
 }
 
 function clearExpiredSession(context) {
+  reportActivity(context, false);
   disconnectSocket(context);
   clearTimeout(context.expiryTimer);
   context.session = undefined;
+  if (!context.member) context.conversation = undefined;
+  replyEmail.clear();
   clearHistory(context);
   if (!context.member) postToParent("session", { generation: context.generation, session: null });
   updateComposer();
@@ -232,7 +306,7 @@ async function openSession(context) {
         throw new Error("Invalid member contact");
       }
       if (context.contactId && context.contactId !== value.contact_id) {
-        replaceView({ member: true, generation: context.generation });
+        replaceView({ member: true, generation: context.generation, replyReference: context.replyReference });
         attachMemberSession(view, value);
         connectSocket(view);
         requestSync(view);
@@ -310,13 +384,47 @@ function requestSync(context = view) {
   if (!context.syncRunning) void syncHistory(context);
 }
 
+async function selectReply(context, token) {
+  const reference = context.replyReference;
+  if (!reference) return true;
+
+  try {
+    const { conversation } = await request("/api/v1/customer_reply/open", {
+      token, method: "POST", body: { reference }, signal: context.controller.signal,
+    });
+    if (context !== view || context.replyReference !== reference) return false;
+    if (!validConversation(conversation)) throw new Error("Invalid reply conversation");
+    reportActivity(context, false);
+    context.conversation = conversation;
+    context.replyReference = undefined;
+    context.notificationAvailable = false;
+    context.conversationRevision += 1;
+    replyEmail.clear();
+    clearHistory(context);
+    return true;
+  } catch (error) {
+    if (context !== view || context.replyReference !== reference) return false;
+    if (error.status !== 404) throw error;
+    context.replyReference = undefined;
+    context.replyBlocked = true;
+    context.conversation = undefined;
+    clearHistory(context);
+    replyEmail.clear();
+    updateNotice("이 답변을 열 수 없어요. 상담에 사용한 계정이나 브라우저를 확인해주세요.");
+    updateComposer();
+    return false;
+  }
+}
+
 async function syncHistory(context) {
   context.syncRunning = true;
   let resetCursor = false;
   try {
     while (context.syncRequested && context === view && visible) {
       context.syncRequested = false;
+      if (context.replyBlocked) break;
       const { token } = await openSession(context);
+      if (!(await selectReply(context, token))) break;
       const revision = context.conversationRevision;
       let after = context.historyCursor;
       do {
@@ -343,6 +451,9 @@ async function syncHistory(context) {
           if (context.conversation && context.conversation.id !== page.conversation.id) break;
           context.conversation = page.conversation;
         }
+        if (!context.member && !context.conversation && page.messages.length) {
+          context.conversation = { id: page.messages[0].conversation_id, status: "open" };
+        }
         for (const message of page.messages) renderMessage(message);
         if (page.messages.length) context.historyCursor = page.messages.at(-1).id;
         context.lastHistoryRead = Date.now();
@@ -351,6 +462,7 @@ async function syncHistory(context) {
       if (context === view) {
         if (!retry.hidden) updateNotice();
         updateComposer();
+        notificationContext(context);
       }
     }
   } catch (error) {
@@ -396,10 +508,9 @@ async function sendMessage(event) {
     if (context !== view || context.session?.token !== token) return;
     input.value = "";
     context.lastAttempt = undefined;
-    if (context.member) {
-      context.conversation = { id: message.conversation_id, status: "open" };
-    }
+    context.conversation = { id: message.conversation_id, status: "open" };
     renderMessage(message);
+    notificationContext(context);
     requestSync(context);
   } catch (error) {
     if (context !== view) return;
@@ -437,6 +548,9 @@ async function startConversation() {
     });
     if (context !== view || context.session?.token !== token) return;
     if (!validConversation(conversation)) throw new Error("Invalid new conversation");
+    reportActivity(context, false);
+    context.notificationAvailable = false;
+    replyEmail.clear();
     context.conversationRevision += 1;
     context.conversation = conversation;
     context.lastAttempt = undefined;
@@ -459,10 +573,12 @@ if (canEmbed()) {
     if (event.source !== window.parent || event.origin !== parentOrigin || event.data?.protocol !== protocol) return;
     const data = event.data;
     if (data.type === "init" && !view) {
-      replaceView({ member: data.member === true, generation: data.generation, session: data.session });
+      replaceView({ member: data.member === true, generation: data.generation, session: data.session,
+        replyReference: data.replyReference });
       handleVisibility(data.open === true);
     } else if (data.type === "identity" && view && data.generation > view.generation) {
-      replaceView({ member: data.member === true, generation: data.generation, session: data.session });
+      replaceView({ member: data.member === true, generation: data.generation, session: data.session,
+        replyReference: view.replyReference });
       connectSocket(view);
       requestSync(view);
     } else if (data.type === "proof-result" && view?.member && data.generation === view.generation &&
@@ -470,6 +586,11 @@ if (canEmbed()) {
       view.proofReply.settle(data.proof);
     } else if (data.type === "visibility" && view) {
       handleVisibility(data.open === true);
+    } else if (data.type === "open-reply" && view?.generation === data.generation &&
+               typeof data.reference === "string" && replyReferencePattern.test(data.reference)) {
+      replaceView({ member: view.member, generation: view.generation, session: view.session,
+        replyReference: data.reference });
+      requestSync(view);
     }
   });
 
@@ -481,17 +602,28 @@ if (canEmbed()) {
   composer.addEventListener("submit", sendMessage);
   retry.addEventListener("click", () => requestSync());
   newConversation.addEventListener("click", startConversation);
+  transcript.addEventListener("scroll", () => {
+    if (scrollCheck) return;
+    scrollCheck = requestAnimationFrame(() => {
+      scrollCheck = 0;
+      reportActivity(view);
+    });
+  }, { passive: true });
   window.addEventListener("online", () => {
     flushRevocations();
     if (visible) requestSync();
   });
   document.addEventListener("visibilitychange", () => {
-    if (!visible || document.visibilityState !== "visible") return;
+    if (!visible || document.visibilityState !== "visible") {
+      reportActivity(view, false);
+      return;
+    }
     connectSocket(view);
     requestSync();
   });
   window.addEventListener("pagehide", () => {
     if (!view) return;
+    reportActivity(view, false);
     if (view.member) replaceView({ member: true, generation: view.generation });
     else disconnectSocket(view);
   });
@@ -506,6 +638,7 @@ if (canEmbed()) {
     if (!validSession(view.session) || !view.socketConnected ||
         Date.now() - view.lastHistoryRead >= reconcileInterval) requestSync();
   }, 6000);
+  setInterval(() => reportActivity(view, true, true), 30000);
 
   postToParent("ready");
 } else {

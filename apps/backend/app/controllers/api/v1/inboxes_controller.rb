@@ -30,11 +30,37 @@ module Api
 
         inbox.with_lock do
           source = IdentitySource.find_by!(workspace_id: @membership.workspace_id, id: source_id) if source_id
+          if source && inbox.customer_reply_notifications_enabled? && !CustomerReplySupportUrl.parse(inbox.customer_reply_return_url)
+            raise InvalidRequest, "Set a customer support page URL before linking member identity."
+          end
           if inbox.identity_source_id != source&.id
             inbox.update!(identity_source: source)
             VisitorSession.where(workspace_id: inbox.workspace_id, inbox_id: inbox.id, revoked_at: nil)
               .where(contact_id: Contact.where.not(identity_source_id: nil).select(:id)).update_all(revoked_at: Time.current)
           end
+        end
+        render json: { inbox: inbox_json(inbox) }
+      end
+
+      def customer_reply_notifications
+        inbox = Inbox.find_by!(workspace_id: @membership.workspace_id, id: path_id!(:inbox_id))
+        values = json_parameters
+        enabled = values["enabled"]
+        unless enabled == true || enabled == false
+          raise InvalidRequest, "enabled must be true or false."
+        end
+
+        inbox.with_lock do
+          url = values.fetch("return_url", inbox.customer_reply_return_url)
+          uri = CustomerReplySupportUrl.parse(url) unless url.nil?
+          if !url.nil? && !uri
+            raise InvalidRequest, "Provide a valid customer support page URL or null."
+          end
+          if enabled
+            raise InvalidRequest, "Configure SMTP and the public Helpdesk origin first." unless CustomerReplyMailer.configuration
+            raise InvalidRequest, "Set a customer support page URL for the member inbox." if inbox.identity_source_id && !uri
+          end
+          inbox.update!(customer_reply_notifications_enabled: enabled, customer_reply_return_url: uri&.to_s)
         end
         render json: { inbox: inbox_json(inbox) }
       end
@@ -49,7 +75,14 @@ module Api
       end
 
       def inbox_json(inbox)
-        { id: inbox.id, name: inbox.name, identity_source_id: inbox.identity_source_id }
+        {
+          id: inbox.id, name: inbox.name, identity_source_id: inbox.identity_source_id,
+          customer_reply_notifications: {
+            configured: !!CustomerReplyMailer.configuration,
+            enabled: inbox.customer_reply_notifications_enabled?,
+            return_url: inbox.customer_reply_return_url
+          }
+        }
       end
     end
   end

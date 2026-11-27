@@ -8,6 +8,8 @@ Helpdesk는 웹사이트 방문자와 상담원을 연결하는 셀프 호스팅
 - 상담 흐름과 인수 조건은 [상담 기능 명세](docs/specs/conversations.md)를 읽는다.
 - 첫 관리자 설정, 위젯 설치, 팀원 초대에는 [초기 설정과 팀원 초대 명세](docs/specs/onboarding.md)를 읽는다.
 - 회원 연동, 방문자 세션, 고객별 이전 문의에는 [고객 식별과 상담 이력 명세](docs/specs/customer-identity-and-history.md)를 읽는다.
+- 상담원별 읽음 상태, 미배정 목록, 개인 알림에는 [안 읽음·미배정·상담원 알림 명세](docs/specs/agent-inbox-notifications.md)를 읽는다.
+- 고객이 위젯을 닫은 뒤 받는 이메일과 상담 복귀에는 [고객이 떠난 뒤 답변 알림 명세](docs/specs/customer-reply-notifications.md)를 읽는다.
 - [설계 결정 기록](docs/adr/)에는 주요 결정의 근거와 영향이 있다.
 - 외부에 노출하는 인터페이스 작업은 [공개 계약 안내](contracts/README.md)에서 시작한다.
 

@@ -28,6 +28,32 @@
         <ol class="messages" role="log" aria-label="상담 메시지" aria-relevant="additions text" data-messages></ol>
       </div>
 
+      <div class="chat-footer">
+      <section class="reply-email" data-reply-email hidden aria-label="이메일 답변 알림">
+        <button type="button" class="reply-email-toggle" data-reply-toggle aria-expanded="false" aria-controls="reply-email-panel">
+          이메일로 답변 알림 받기
+        </button>
+        <div class="reply-email-panel" id="reply-email-panel" data-reply-panel hidden>
+          <p data-reply-summary hidden></p>
+          <form data-reply-address hidden>
+            <label for="reply-email-address">이메일 주소</label>
+            <input id="reply-email-address" name="email" type="email" autocomplete="email" maxlength="254" required>
+            <button type="submit" class="send">인증 코드 받기</button>
+          </form>
+          <form data-reply-code hidden>
+            <label for="reply-email-code">이메일 인증 코드</label>
+            <input id="reply-email-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required>
+            <button type="submit" class="send">알림 켜기</button>
+            <button type="button" class="reply-email-toggle" data-reply-change>주소 수정 또는 재발급</button>
+          </form>
+          <div class="reply-email-actions" data-reply-actions hidden>
+            <button type="button" class="reply-email-toggle" data-reply-replace>주소 변경</button>
+            <button type="button" class="reply-email-toggle" data-reply-disable>알림 끄기</button>
+          </div>
+          <p class="reply-email-status" role="status" data-reply-status></p>
+        </div>
+      </section>
+
       <form class="composer" data-composer>
         <p class="notice" role="status" aria-atomic="true" data-notice hidden>
           <span data-notice-text></span>
@@ -40,6 +66,7 @@
           <button type="submit" class="send" disabled>보내기</button>
         </div>
       </form>
+      </div>
     </main>
   </body>
 </html>

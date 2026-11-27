@@ -1,0 +1,5 @@
+services:
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - "127.0.0.1:${HELPDESK_E2E_SMTP_UI_PORT:-43016}:8025"

@@ -15,7 +15,13 @@ class InboxesTest < ActionDispatch::IntegrationTest
   test "workspace administrators can list and create public widget inboxes" do
     get @inboxes_path, headers: auth(@admin_token)
     assert_response :ok
-    assert_equal [{ "id" => @initial_inbox.id, "name" => "Website", "identity_source_id" => nil }], response.parsed_body.fetch("inboxes")
+    expected = {
+      "id" => @initial_inbox.id, "name" => "Website", "identity_source_id" => nil,
+      "customer_reply_notifications" => {
+        "configured" => CustomerReplyMailer.configuration.present?, "enabled" => false, "return_url" => nil
+      }
+    }
+    assert_equal [expected], response.parsed_body.fetch("inboxes")
 
     assert_difference -> { @workspace.inboxes.count }, 1 do
       post @inboxes_path, params: { name: "  Second site  " }, headers: auth(@admin_token), as: :json

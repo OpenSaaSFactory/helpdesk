@@ -2,6 +2,7 @@ import { ArrowLeft, Check, CornerUpLeft, LoaderCircle, MessageCircle, Send, User
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, collection, type Conversation, conversationPath, type Member, type Message, newMessageId } from "./api";
 import { CustomerPanel } from "./customer-panel";
+import { useConversationRead } from "./use-conversation-read";
 import { useInboxResource } from "./use-inbox-resource";
 
 const messageDate = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "long" });
@@ -13,7 +14,7 @@ export function visitorLabel(id: string) {
 }
 
 export function ConversationDetail({
-  conversation, token, workspaceId, members, revision, refresh, expire, back, openConversation,
+  conversation, token, workspaceId, members, revision, refresh, expire, back, openConversation, explicitlyOpened,
 }: {
   conversation: Conversation;
   token: string;
@@ -24,6 +25,7 @@ export function ConversationDetail({
   expire: () => void;
   back: () => void;
   openConversation: (id: string) => void;
+  explicitlyOpened: boolean;
 }) {
   const path = conversationPath(workspaceId, conversation.id);
   const name = conversation.customer_name || visitorLabel(conversation.id);
@@ -37,7 +39,7 @@ export function ConversationDetail({
   const draftLength = Array.from(draft).length;
   const isResolved = conversation.status === "resolved";
   const load = useCallback((signal: AbortSignal) =>
-    collection<"messages", Message>(path + "/messages", "messages", token, signal),
+    collection<"messages", Message>(path + "/messages", "messages", token, signal, { order: "position" }),
   [path, token]);
   const messages = useInboxResource(conversation.id, revision, load, expire);
   const lastMessageId = messages.value?.at(-1)?.id;
@@ -47,6 +49,11 @@ export function ConversationDetail({
       messageArea.current.scrollTop = messageArea.current.scrollHeight;
     }
   }, [lastMessageId]);
+
+  useConversationRead({
+    active: explicitlyOpened, area: messageArea, messages: messages.value,
+    lastReadId: conversation.last_read_message_id, path, token, expire, onRead: refresh,
+  });
 
   function monitorScroll() {
     const area = messageArea.current;
@@ -148,7 +155,7 @@ export function ConversationDetail({
                 {startsDay && <div className="message-date"><span>{messageDate.format(date)}</span></div>}
                 <article>
                   <span className="message-author">{fromAgent ? "상담원" : "방문자"}</span>
-                  <p className="message-bubble">{message.body}</p>
+                  <p className="message-bubble" data-read-candidate={fromAgent ? undefined : message.id}>{message.body}</p>
                   <time dateTime={message.created_at}>{messageTime.format(date)}</time>
                 </article>
               </li>

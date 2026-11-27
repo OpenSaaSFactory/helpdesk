@@ -165,6 +165,84 @@ paths:
                         role: { $ref: "#/components/schemas/MemberRole" }
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /agent/session:
+    delete:
+      operationId: revokeAgentSession
+      summary: Sign out this agent session and revoke its browser push subscriptions
+      security:
+        - AgentBearer: []
+      responses:
+        "204":
+          description: The session has been signed out.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /agent/web_push:
+    get:
+      operationId: getAgentWebPushConfiguration
+      summary: Read this installation's browser push public key
+      security:
+        - AgentBearer: []
+      responses:
+        "200":
+          description: Browser push configuration.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [public_key]
+                properties:
+                  public_key:
+                    type: [string, "null"]
+                    description: Base64url-encoded VAPID public key, or null if push is disabled.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /agent/web_push/subscriptions:
+    post:
+      operationId: registerAgentWebPushSubscription
+      summary: Enable browser push for this agent session
+      security:
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BrowserPushSubscription" }
+      responses:
+        "200":
+          description: Existing subscription registration for this agent.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RegisteredBrowserPushSubscription" }
+        "201":
+          description: Registered browser subscription.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisteredBrowserPushSubscription"
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /agent/web_push/subscriptions/{subscription_id}:
+    parameters:
+      - name: subscription_id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    delete:
+      operationId: removeAgentWebPushSubscription
+      summary: Disable a registered browser push subscription
+      security:
+        - AgentBearer: []
+      responses:
+        "204":
+          description: The subscription has been removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /workspaces/{workspace_id}/members:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
@@ -634,21 +712,46 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/After"
+        - name: view
+          in: query
+          description: Select the operational list. Any operational filter activates the new ordering and cursor.
+          schema: { type: string, enum: [all, mine, unassigned], default: all }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/ConversationStatus" }
+        - name: unread
+          in: query
+          description: When true, show only conversations with unread customer messages for the signed-in agent.
+          schema: { type: boolean, default: false }
+        - name: cursor
+          in: query
+          description: The operational list's opaque next_cursor for this workspace, agent, and filter selection.
+          schema: { type: string }
       responses:
         "200":
-          description: Conversations ordered by creation time and ID.
+          description: Legacy lists are ordered by creation time and ID. Operational lists are ordered by latest customer message or creation time, then ID.
           content:
             application/json:
               schema:
-                type: object
-                required: [conversations, next_cursor]
-                properties:
-                  conversations:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/Conversation"
-                  next_cursor:
-                    $ref: "#/components/schemas/Cursor"
+                anyOf:
+                  - type: object
+                    required: [conversations, next_cursor]
+                    properties:
+                      conversations:
+                        type: array
+                        items: { $ref: "#/components/schemas/Conversation" }
+                      next_cursor: { $ref: "#/components/schemas/Cursor" }
+                  - type: object
+                    required: [conversations, next_cursor, unread_conversation_count]
+                    properties:
+                      conversations:
+                        type: array
+                        items: { $ref: "#/components/schemas/OperationalConversation" }
+                      next_cursor: { type: [string, "null"] }
+                      unread_conversation_count:
+                        type: integer
+                        minimum: 0
+                        description: Number of conversations with unread customer messages within the selected scope and status, across all pages.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -659,6 +762,25 @@ paths:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
       - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: getAgentConversation
+      summary: Read one conversation with the agent's read state
+      security:
+        - AgentBearer: []
+      responses:
+        "200":
+          description: Conversation and personal read state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversation]
+                properties:
+                  conversation: { $ref: "#/components/schemas/OperationalConversation" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     patch:
       operationId: updateAgentConversation
       summary: Assign, unassign, resolve, or reopen a conversation
@@ -694,6 +816,105 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/conversations/{conversation_id}/read:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    patch:
+      operationId: advanceAgentConversationReadPosition
+      summary: Advance this agent's read state to the last displayed customer message
+      security:
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_id]
+              properties:
+                message_id: { $ref: "#/components/schemas/Id" }
+      responses:
+        "200":
+          description: Current read state after applying the monotone update.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [last_read_message_id, unread_count]
+                properties:
+                  last_read_message_id: { $ref: "#/components/schemas/Id" }
+                  unread_count: { type: integer, minimum: 0 }
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/notifications:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      operationId: listAgentNotifications
+      summary: List this agent's notifications from newest to oldest
+      security:
+        - AgentBearer: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+      responses:
+        "200":
+          description: Personal notifications and the total unconfirmed count.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [notifications, next_cursor, unread_count]
+                properties:
+                  notifications:
+                    type: array
+                    items: { $ref: "#/components/schemas/AgentNotification" }
+                  next_cursor: { $ref: "#/components/schemas/Cursor" }
+                  unread_count: { type: integer, minimum: 0 }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/notifications/{notification_id}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: notification_id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    get:
+      operationId: getAgentNotification
+      summary: Read one notification belonging to this agent
+      security:
+        - AgentBearer: []
+      responses:
+        "200":
+          $ref: "#/components/responses/AgentNotification"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: confirmAgentNotification
+      summary: Confirm one notification without changing the conversation's read position
+      security:
+        - AgentBearer: []
+      responses:
+        "200":
+          $ref: "#/components/responses/AgentNotification"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /workspaces/{workspace_id}/conversations/{conversation_id}/customer:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
@@ -738,6 +959,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/After"
+        - name: order
+          in: query
+          description: Include stable per-conversation message positions and return messages in that order.
+          schema: { type: string, enum: [position] }
       responses:
         "200":
           $ref: "#/components/responses/MessageCollection"
@@ -882,6 +1107,296 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/inboxes/{inbox_id}/customer_reply_notifications:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/InboxId"
+    patch:
+      operationId: updateCustomerReplyEmailSettings
+      summary: Configure optional reply email for this web inbox as a workspace administrator
+      security:
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, return_url]
+              properties:
+                enabled: { type: boolean }
+                return_url:
+                  type: [string, "null"]
+                  format: uri
+                  description: The trusted HTTPS support page. Required for member-linked inboxes when enabled.
+      responses:
+        "200":
+          description: Updated web inbox.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [inbox]
+                properties:
+                  inbox: { $ref: "#/components/schemas/Inbox" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+  /workspaces/{workspace_id}/conversations/{conversation_id}/customer_reply_delivery:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: getCustomerReplyEmailDelivery
+      summary: Read the latest reply email status and masked recipient
+      security:
+        - AgentBearer: []
+      responses:
+        "200":
+          description: The current preference's latest email status. Accepted means SMTP relay admission.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, masked_email]
+                properties:
+                  status: { type: [string, "null"], enum: [pending, excluded, accepted, failed, unknown, null] }
+                  masked_email: { type: [string, "null"] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /visitor/conversations/{conversation_id}/reply_notifications:
+    parameters:
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: getVisitorReplyEmailPreference
+      summary: Read availability and opt-in status for this visitor's conversation
+      security:
+        - VisitorBearer: []
+      responses:
+        "200": { $ref: "#/components/responses/CustomerReplyPreference" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: disableVisitorReplyEmailPreference
+      summary: Revoke consent and outstanding email return access for this conversation
+      security:
+        - VisitorBearer: []
+      responses:
+        "204": { description: Consent has been disabled. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /visitor/conversations/{conversation_id}/reply_notifications/challenge:
+    parameters:
+      - $ref: "#/components/parameters/ConversationId"
+    post:
+      operationId: requestVisitorReplyEmailVerification
+      summary: Request a consent verification code for a delivery address
+      security:
+        - VisitorBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { $ref: "#/components/schemas/CustomerReplyEmail" }
+      responses:
+        "202":
+          description: The verification request is queued.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [challenge_id]
+                properties:
+                  challenge_id: { $ref: "#/components/schemas/Id" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "429": { description: Verification request rate limit reached. }
+  /visitor/conversations/{conversation_id}/reply_notifications/verify:
+    parameters:
+      - $ref: "#/components/parameters/ConversationId"
+    post:
+      operationId: verifyVisitorReplyEmail
+      summary: Verify the address and begin receiving future reply emails
+      security:
+        - VisitorBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id, code]
+              properties:
+                challenge_id: { $ref: "#/components/schemas/Id" }
+                code: { $ref: "#/components/schemas/CustomerReplyCode" }
+      responses:
+        "200": { $ref: "#/components/responses/CustomerReplyPreference" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+  /visitor/conversations/{conversation_id}/reply_presence:
+    parameters:
+      - $ref: "#/components/parameters/ConversationId"
+    patch:
+      operationId: updateCustomerReplyPresence
+      summary: Refresh a tab's visible conversation and optionally advance the customer's reply read position
+      security:
+        - VisitorBearer: []
+        - CustomerReplyBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tab_id, sequence, active]
+              properties:
+                tab_id: { $ref: "#/components/schemas/Id" }
+                sequence: { type: integer, minimum: 1, maximum: 9007199254740991 }
+                active: { type: boolean }
+                message_id:
+                  description: A visible agent reply belonging to this conversation. Supply it only while active.
+                  $ref: "#/components/schemas/Id"
+      responses:
+        "204": { description: Presence accepted or the request made no change. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+  /customer_reply/preview:
+    post:
+      operationId: previewCustomerReplyLink
+      summary: Read the sign-in method for an opaque reply reference
+      requestBody: { $ref: "#/components/requestBodies/CustomerReplyReference" }
+      responses:
+        "200":
+          description: The sign-in method and the configured support URL, if available.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [method, support_url]
+                properties:
+                  method: { type: string, enum: [member, anonymous] }
+                  support_url: { type: [string, "null"], format: uri }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /customer_reply/open:
+    post:
+      operationId: openCustomerReplyConversation
+      summary: Resolve the exact conversation using an entitled existing widget session
+      security:
+        - VisitorBearer: []
+      requestBody: { $ref: "#/components/requestBodies/CustomerReplyReference" }
+      responses:
+        "200":
+          description: The authenticated widget's exact conversation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversation]
+                properties:
+                  conversation: { $ref: "#/components/schemas/VisitorConversation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /customer_reply/challenge:
+    post:
+      operationId: requestCustomerReplyReturnCode
+      summary: Request an anonymous recovery code for an eligible reply reference and email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reference, email]
+              properties:
+                reference: { $ref: "#/components/schemas/CustomerReplyReference" }
+                email: { $ref: "#/components/schemas/CustomerReplyEmail" }
+      responses:
+        "202": { description: The request has been processed. This response is independent of address eligibility. }
+  /customer_reply/session:
+    post:
+      operationId: createCustomerReplyReturnSession
+      summary: Exchange a valid anonymous email code for a conversation-scoped return session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reference, email, code]
+              properties:
+                reference: { $ref: "#/components/schemas/CustomerReplyReference" }
+                email: { $ref: "#/components/schemas/CustomerReplyEmail" }
+                code: { $ref: "#/components/schemas/CustomerReplyCode" }
+      responses:
+        "201":
+          description: An anonymous return session restricted to one conversation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expires_at, conversation]
+                properties:
+                  token: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  conversation: { $ref: "#/components/schemas/VisitorConversation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /customer_reply/unsubscribe:
+    post:
+      operationId: unsubscribeCustomerReplyLink
+      summary: Disable email using a dedicated purpose-specific unsubscribe reference
+      requestBody: { $ref: "#/components/requestBodies/CustomerReplyReference" }
+      responses:
+        "204": { description: This conversation's reply email consent has been revoked. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /customer_reply/messages:
+    get:
+      operationId: listCustomerReplyReturnMessages
+      summary: Read the exact conversation selected by the anonymous email recovery session
+      security:
+        - CustomerReplyBearer: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+      responses:
+        "200": { $ref: "#/components/responses/MessageCollection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+    post:
+      operationId: addCustomerReplyReturnMessage
+      summary: Continue the exact conversation selected by anonymous email recovery
+      security:
+        - CustomerReplyBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_message_id, body]
+              properties:
+                client_message_id: { $ref: "#/components/schemas/Id" }
+                body: { type: string, minLength: 1, maxLength: 4000 }
+      responses:
+        "200":
+          description: A previously stored idempotent message.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageEnvelope" }
+        "201":
+          description: The new message was stored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
 components:
   securitySchemes:
     AgentBearer:
@@ -892,6 +1407,20 @@ components:
       type: http
       scheme: bearer
       description: Session token issued for a visitor and scoped to that visitor's conversation.
+    CustomerReplyBearer:
+      type: http
+      scheme: bearer
+      description: Short-lived session token for the exact anonymous conversation recovered by email.
+  requestBodies:
+    CustomerReplyReference:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [reference]
+            properties:
+              reference: { $ref: "#/components/schemas/CustomerReplyReference" }
   parameters:
     InboxId:
       name: inbox_id
@@ -925,6 +1454,26 @@ components:
       schema:
         $ref: "#/components/schemas/Id"
   responses:
+    CustomerReplyPreference:
+      description: Current availability, consent, and masked delivery address scoped to one conversation.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [available, enabled, masked_email]
+            properties:
+              available: { type: boolean }
+              enabled: { type: boolean }
+              masked_email: { type: [string, "null"] }
+    AgentNotification:
+      description: A notification for the authenticated agent.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [notification]
+            properties:
+              notification: { $ref: "#/components/schemas/AgentNotification" }
     IdentityKeyIssued:
       description: Identity source with its signing key shown once.
       content:
@@ -1023,11 +1572,33 @@ components:
         workspace_id: { $ref: "#/components/schemas/Id" }
     Inbox:
       type: object
-      required: [id, name, identity_source_id]
+      required: [id, name, identity_source_id, customer_reply_notifications]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         name: { type: string }
         identity_source_id: { $ref: "#/components/schemas/NullableId" }
+        customer_reply_notifications:
+          type: object
+          required: [configured, enabled, return_url]
+          properties:
+            configured: { type: boolean }
+            enabled: { type: boolean }
+            return_url: { type: [string, "null"], format: uri }
+    CustomerReplyReference:
+      type: string
+      minLength: 80
+      maxLength: 80
+      writeOnly: true
+      description: The opaque value from the email fragment for the requested purpose.
+    CustomerReplyCode:
+      type: string
+      pattern: '^[0-9]{6}$'
+      writeOnly: true
+    CustomerReplyEmail:
+      type: string
+      format: email
+      maxLength: 254
+      writeOnly: true
     IdentitySource:
       type: object
       required: [id, name]
@@ -1101,6 +1672,45 @@ components:
         updated_at:
           type: string
           format: date-time
+    OperationalConversation:
+      allOf:
+        - $ref: "#/components/schemas/Conversation"
+        - type: object
+          required: [unread_count, last_customer_message_at, last_read_message_id]
+          properties:
+            unread_count: { type: integer, minimum: 0 }
+            last_customer_message_at: { type: [string, "null"], format: date-time }
+            last_read_message_id: { $ref: "#/components/schemas/NullableId" }
+    AgentNotification:
+      type: object
+      required: [id, conversation_id, type, created_at, read_at]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        conversation_id: { $ref: "#/components/schemas/Id" }
+        type:
+          type: string
+          enum: [conversation_started, conversation_reopened, customer_message, conversation_assigned]
+        created_at: { type: string, format: date-time }
+        read_at: { type: [string, "null"], format: date-time }
+    BrowserPushSubscription:
+      type: object
+      required: [endpoint, keys]
+      properties:
+        endpoint: { type: string, format: uri, writeOnly: true }
+        expirationTime:
+          type: [number, "null"]
+          description: Optional browser-provided expiry in milliseconds since the Unix epoch.
+        keys:
+          type: object
+          required: [p256dh, auth]
+          properties:
+            p256dh: { type: string, writeOnly: true }
+            auth: { type: string, writeOnly: true }
+    RegisteredBrowserPushSubscription:
+      type: object
+      required: [id]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
     Message:
       type: object
       required: [id, conversation_id, client_message_id, sender_type, body, created_at]
@@ -1119,6 +1729,10 @@ components:
         created_at:
           type: string
           format: date-time
+        position:
+          type: integer
+          minimum: 1
+          description: Included when the agent requests position-ordered history.
     MessageEnvelope:
       type: object
       required: [message]

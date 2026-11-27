@@ -15,7 +15,8 @@ module Helpdesk
     config.api_only = true
     config.generators.system_tests = nil
 
-    config.filter_parameters += %i[password token secret signing_key authorization body sec_websocket_protocol]
+    config.filter_parameters += %i[password token secret signing_key authorization body sec_websocket_protocol endpoint
+      p256dh auth email code reference]
     config.action_cable.allowed_request_origins = ENV.fetch("HELPDESK_PUBLIC_ORIGIN", "").split(",").map(&:strip).reject(&:empty?)
   end
 end

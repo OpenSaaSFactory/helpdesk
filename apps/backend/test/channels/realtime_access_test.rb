@@ -41,6 +41,24 @@ class RealtimeAccessTest < ActionCable::Channel::TestCase
     assert_has_stream HelpdeskChannel.visitor_stream(@visitor_session.id)
   end
 
+  test "personal notification streams derive their agent from the authenticated session" do
+    stub_connection helpdesk_session: @agent_session
+    subscribe audience: "agent_notifications", workspace_id: @workspace.id, user_id: SecureRandom.uuid
+    assert subscription.confirmed?
+    assert_has_stream HelpdeskChannel.agent_notifications_stream(@workspace.id, @user.id)
+
+    subscribe audience: "agent_notifications", workspace_id: @other_workspace.id
+    assert subscription.rejected?
+
+    @membership.destroy!
+    subscribe audience: "agent_notifications", workspace_id: @workspace.id
+    assert subscription.rejected?
+
+    stub_connection helpdesk_session: @visitor_session
+    subscribe audience: "agent_notifications", workspace_id: @workspace.id
+    assert subscription.rejected?
+  end
+
   test "member streams derive identity and inbox from the session and reject revoked members" do
     source = IdentitySource.create!(workspace: @workspace, name: "Store", signing_key_ciphertext: "test-ciphertext")
     @inbox.update!(identity_source: source)

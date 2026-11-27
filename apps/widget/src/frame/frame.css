@@ -14,7 +14,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; height: 100dvh; }
-button, textarea { color: inherit; font: inherit; }
+button, input, textarea { color: inherit; font: inherit; }
 button:enabled { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 
@@ -233,6 +233,32 @@ button:enabled { cursor: pointer; }
   text-underline-offset: 3px;
   font-weight: 700;
 }
+
+.chat-footer { background: #fff; }
+
+.reply-email { padding: 0 16px; border-top: 1px solid var(--border); }
+
+.reply-email-toggle {
+  min-block-size: 44px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: start;
+}
+
+.reply-email-toggle:hover:enabled { text-decoration: underline; }
+.reply-email-toggle:disabled { color: var(--muted); }
+.reply-email-panel { max-block-size: 33dvh; overflow: auto; padding: 4px 4px 9px; margin-inline: -4px; }
+.reply-email-panel p { margin: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.reply-email-panel form { display: grid; gap: 6px; }
+.reply-email-panel label { font-size: 14px; font-weight: 700; }
+.reply-email-panel input { min-block-size: 44px; inline-size: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; }
+.reply-email-panel .send { justify-self: start; }
+.reply-email-actions { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.reply-email-status:not(:empty) { margin-top: 6px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }

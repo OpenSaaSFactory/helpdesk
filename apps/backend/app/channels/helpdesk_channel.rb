@@ -5,6 +5,10 @@ class HelpdeskChannel < ActionCable::Channel::Base
     "helpdesk:workspace:#{id}"
   end
 
+  def self.agent_notifications_stream(workspace_id, user_id)
+    "helpdesk:agent_notifications:#{workspace_id}:#{user_id}"
+  end
+
   def self.visitor_stream(id)
     "helpdesk:visitor:#{id}"
   end
@@ -30,13 +34,17 @@ class HelpdeskChannel < ActionCable::Channel::Base
 
   def authorized_stream
     case params[:audience]
-    when "agent"
+    when "agent", "agent_notifications"
       workspace_id = params[:workspace_id]
       return unless workspace_id.is_a?(String) && WORKSPACE_ID.match?(workspace_id)
       return unless active_session?(AgentSession)
       return unless Membership.exists?(workspace_id: workspace_id, user_id: helpdesk_session.user_id)
 
-      self.class.workspace_stream(workspace_id.downcase)
+      if params[:audience] == "agent_notifications"
+        self.class.agent_notifications_stream(workspace_id.downcase, helpdesk_session.user_id)
+      else
+        self.class.workspace_stream(workspace_id.downcase)
+      end
     when "visitor"
       return unless helpdesk_session.is_a?(VisitorSession)
       session = VisitorSession.find_by(id: helpdesk_session.id)

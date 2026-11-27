@@ -24,6 +24,9 @@ export type Conversation = {
   updated_at: string;
   last_message_at?: string | null;
   last_message_preview?: string | null;
+  last_customer_message_at?: string | null;
+  last_read_message_id?: string | null;
+  unread_count?: number;
   channel?: string;
   customer_name?: string | null;
 };
@@ -35,6 +38,7 @@ export type Message = {
   sender_type: "visitor" | "agent";
   body: string;
   created_at: string;
+  position?: number;
 };
 
 export class ApiError extends Error {
@@ -45,7 +49,7 @@ export class ApiError extends Error {
 
 export async function api<T>(
   path: string,
-  options: { token?: string; method?: string; body?: unknown; signal?: AbortSignal } = {},
+  options: { token?: string; method?: string; body?: unknown; signal?: AbortSignal; keepalive?: boolean } = {},
 ): Promise<T> {
   const { token, method = "GET", body, signal } = options;
   const headers = new Headers({ Accept: "application/json" });
@@ -57,10 +61,15 @@ export async function api<T>(
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
+    keepalive: options.keepalive,
     cache: "no-store",
   });
   if (!response.ok) throw new ApiError(response.status);
   if (response.status === 204) return undefined as T;
+  if (response.status === 202) {
+    const value = await response.text();
+    return value ? JSON.parse(value) as T : undefined as T;
+  }
   return response.json() as Promise<T>;
 }
 
@@ -69,11 +78,12 @@ export async function collection<Key extends "conversations" | "messages" | "act
   key: Key,
   token: string,
   signal: AbortSignal,
+  options: Record<string, string> = {},
 ): Promise<Item[]> {
   const records: Item[] = [];
   let cursor: string | undefined;
   do {
-    const query = new URLSearchParams({ limit: "100" });
+    const query = new URLSearchParams({ limit: "100", ...options });
     if (cursor) query.set("after", cursor);
     const page: Record<Key, Item[]> & { next_cursor: string | null } = await api(
       `${path}?${query}`,

@@ -3,6 +3,7 @@
 import { ArrowRight, LoaderCircle } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError, type Session } from "./api";
+import { removeBrowserPushOnSignOut } from "./agent-browser-push";
 import { type AgentSession, restoreAgentSession, storeAgentSession } from "./agent-session";
 import { AuthLayout } from "./auth-layout";
 import { Inbox } from "./inbox";
@@ -12,6 +13,7 @@ export function AgentConsole({ initialSession }: { initialSession?: AgentSession
   const [session, setSession] = useState<AgentSession | null | undefined>(initialSession);
   const [setupAvailable, setSetupAvailable] = useState<boolean | undefined>();
   const [startInSettings, setStartInSettings] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [notice, setNotice] = useState("");
 
   const expire = useCallback(() => {
@@ -21,10 +23,21 @@ export function AgentConsole({ initialSession }: { initialSession?: AgentSession
     setNotice("세션이 종료되었습니다. 다시 로그인해 주세요.");
   }, []);
 
-  const signOut = useCallback(() => {
+  const signOut = useCallback(async () => {
+    if (!session || signingOut) return;
+
+    setSigningOut(true);
+    await removeBrowserPushOnSignOut(session.token, session.email, AbortSignal.timeout(2500)).catch(() => undefined);
+    let revoked = true;
+    try {
+      await api("/agent/session", { token: session.token, method: "DELETE", signal: AbortSignal.timeout(2500) });
+    } catch (error) {
+      revoked = error instanceof ApiError && error.status === 401;
+    }
     expire();
-    setNotice("");
-  }, [expire]);
+    setNotice(revoked ? "" : "이 브라우저에서 로그아웃했습니다. 서버 세션 종료는 확인하지 못했습니다.");
+    setSigningOut(false);
+  }, [expire, session, signingOut]);
 
   useEffect(() => {
     setSession(initialSession ?? restoreAgentSession());
@@ -59,7 +72,7 @@ export function AgentConsole({ initialSession }: { initialSession?: AgentSession
 
   if (session) {
     return <Inbox token={session.token} email={session.email} initialWorkspaceId={session.workspaceId}
-      startInSettings={startInSettings} expire={expire} signOut={signOut} />;
+      startInSettings={startInSettings} expire={expire} signOut={signOut} signingOut={signingOut} />;
   }
 
   if (setupAvailable) {

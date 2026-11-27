@@ -46,11 +46,7 @@ module Api
 
       def page(scope, by: :created_at, direction: :asc)
         query = request.query_parameters
-        limit = query["limit"]
-        if !limit.nil? && (!limit.is_a?(String) || !/\A[1-9][0-9]{0,2}\z/.match?(limit) || limit.to_i > MAX_PAGE_SIZE)
-          raise InvalidRequest, "limit must be an integer from 1 to #{MAX_PAGE_SIZE}."
-        end
-        page_size = limit ? limit.to_i : DEFAULT_PAGE_SIZE
+        size = page_size
 
         if query.key?("after")
           cursor = query["after"]
@@ -61,9 +57,20 @@ module Api
           scope = scope.where("(#{by}, id) #{comparison} (?, ?)", anchor.public_send(by), anchor.id)
         end
 
-        records = scope.order(by => direction, id: direction).limit(page_size + 1).to_a
-        next_cursor = records[page_size - 1].id if records.length > page_size
-        [records.first(page_size), next_cursor]
+        records = scope.order(by => direction, id: direction).limit(size + 1).to_a
+        next_cursor = records[size - 1].id if records.length > size
+        [records.first(size), next_cursor]
+      end
+
+      def page_size
+        limit = request.query_parameters["limit"]
+        return DEFAULT_PAGE_SIZE if limit.nil?
+
+        unless limit.is_a?(String) && /\A[1-9][0-9]{0,2}\z/.match?(limit) && limit.to_i <= MAX_PAGE_SIZE
+          raise InvalidRequest, "limit must be an integer from 1 to #{MAX_PAGE_SIZE}."
+        end
+
+        limit.to_i
       end
 
       def message_json(message)

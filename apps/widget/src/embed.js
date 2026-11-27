@@ -11,6 +11,7 @@
   frameUrl.hash = new URLSearchParams({ inbox, parent: location.origin }).toString();
   const storageKey = `opensaasfactory.helpdesk:${base.origin}:${inbox}`;
   const protocol = "opensaasfactory.helpdesk";
+  const replyReferencePattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.[A-Za-z0-9_-]{43}$/;
   const registry = Symbol.for("opensaasfactory.helpdesk.widgets");
   const widgets = window[registry] ??= new Map();
 
@@ -29,6 +30,12 @@
     },
     clearIdentity(inboxId) {
       widgetFor(inboxId).setIdentity(null);
+    },
+    openReply(inboxId, reference) {
+      if (typeof reference !== "string" || !replyReferencePattern.test(reference)) {
+        throw new TypeError("Provide a valid Helpdesk reply reference.");
+      }
+      widgetFor(inboxId).openReply(reference);
     },
   });
 
@@ -70,6 +77,8 @@
     let session = readSession();
     let getIdentityToken = null;
     let generation = 0;
+    let pendingReply;
+    let linkedReply;
 
     function readSession() {
       try {
@@ -108,6 +117,7 @@
       getIdentityToken = provider;
       generation += 1;
       if (ready) send("identity", identityState());
+      openLinkedReply();
     }
 
     async function sendProof(id, requestedGeneration) {
@@ -142,6 +152,27 @@
       if (!open && returnFocus) trigger.focus();
     }
 
+    function openReply(reference) {
+      if (ready) send("open-reply", { reference, generation });
+      else pendingReply = reference;
+      show(true, false);
+    }
+
+    function openLinkedReply() {
+      if (!linkedReply || (linkedReply.member && !getIdentityToken)) return;
+
+      const { reference, fragment } = linkedReply;
+      linkedReply = undefined;
+      const url = new URL(location.href);
+      if (url.hash === fragment) {
+        const remaining = new URLSearchParams(fragment.slice(1));
+        for (const key of ["helpdesk_reply", "inbox", "mode"]) remaining.delete(key);
+        url.hash = remaining.toString();
+        history.replaceState(history.state, "", url);
+      }
+      openReply(reference);
+    }
+
     window.addEventListener("message", event => {
       if (event.source !== frame.contentWindow || event.origin !== frameUrl.origin) return;
       const message = event.data;
@@ -149,7 +180,8 @@
 
       if (message.type === "ready") {
         ready = true;
-        send("init", { ...identityState(), open: !frame.hidden });
+        send("init", { ...identityState(), open: !frame.hidden, replyReference: pendingReply });
+        pendingReply = undefined;
       } else if (ready && message.type === "session") {
         if (!getIdentityToken && (message.generation ?? 0) === generation) storeSession(message.session);
       } else if (ready && message.type === "proof-request") {
@@ -162,8 +194,14 @@
     trigger.addEventListener("click", () => show(frame.hidden));
     shadow.append(style, trigger);
     document.body.append(host);
-    widgets.set(inbox, { setIdentity });
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    const reference = fragment.get("helpdesk_reply");
+    if (fragment.get("inbox") === inbox && replyReferencePattern.test(reference ?? "")) {
+      linkedReply = { reference, member: fragment.get("mode") === "member", fragment: location.hash };
+    }
+    widgets.set(inbox, { setIdentity, openReply });
     window.dispatchEvent(new CustomEvent("helpdesk:ready", { detail: { inboxId: inbox } }));
+    openLinkedReply();
   }
 
   if (document.body) mount();

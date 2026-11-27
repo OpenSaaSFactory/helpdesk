@@ -3,16 +3,64 @@ module Api
     class AgentConversationsController < BaseController
       rescue_from PersistConversationMessage::InvalidInput, with: :render_invalid_request
       rescue_from PersistConversationMessage::Conflict, with: :render_conflict
+      rescue_from AgentInboxQuery::InvalidFilters, with: :render_invalid_request
 
       def index
+        query = request.query_parameters
+        if query.keys.intersect?(%w[view status unread cursor])
+          result = AgentInboxQuery.new(membership_scope.first!).page(query, limit: page_size)
+          return render json: {
+            conversations: result.conversations.map { |conversation| inbox_conversation_json(conversation) },
+            next_cursor: result.next_cursor,
+            unread_conversation_count: result.unread_conversation_count
+          }
+        end
+
         records, next_cursor = page(conversations.includes(:contact))
         render json: { conversations: records.map { |conversation| conversation_json(conversation) }, next_cursor: next_cursor }
       end
 
+      def show
+        conversation = AgentInboxQuery.new(membership_scope.first!).find(path_id!(:conversation_id))
+        render json: { conversation: inbox_conversation_json(conversation) }
+      end
+
       def messages
         conversation = conversations.find(path_id!(:conversation_id))
-        records, next_cursor = page(Message.where(workspace_id: conversation.workspace_id, conversation_id: conversation.id))
-        render json: { messages: records.map { |message| message_json(message) }, next_cursor: next_cursor }
+        order = request.query_parameters["order"]
+        raise InvalidRequest, "order must be position." if order && order != "position"
+
+        records, next_cursor = page(conversation.messages, by: order == "position" ? :position : :created_at)
+        render json: {
+          messages: records.map { |message| order == "position" ? message_json(message).merge(position: message.position) : message_json(message) },
+          next_cursor: next_cursor
+        }
+      end
+
+      def read
+        result = with_conversation_for_update do |conversation, membership|
+          message_id = json_field("message_id")
+          unless message_id.is_a?(String) && UUID.match?(message_id)
+            raise InvalidRequest, "message_id must identify a customer message in this conversation."
+          end
+
+          message = conversation.messages.find_by!(id: message_id, sender_type: "visitor")
+          read_scope = ConversationRead.where(
+            workspace_id: membership.workspace_id, conversation_id: conversation.id, user_id: membership.user_id
+          )
+          read = read_scope.first_or_initialize
+          if message.position > (read.last_read_position || conversation.legacy_read_position)
+            read.update!(last_read_position: message.position)
+            OutboxEvent.create!(
+              workspace_id: membership.workspace_id, conversation: conversation, event_type: "conversation.read_changed",
+              payload: { conversation_id: conversation.id, user_id: membership.user_id }
+            )
+          end
+
+          state = AgentInboxQuery.new(membership).find(conversation.id)
+          { last_read_message_id: state.last_read_message_id, unread_count: state.unread_count }
+        end
+        render json: result
       end
 
       def customer
@@ -49,7 +97,11 @@ module Api
       def update
         conversation = with_conversation_for_update do |record, membership|
           record.update!(workflow_changes(membership.workspace_id))
-          OutboxEvent.record!(conversation: record, type: "conversation.changed") if record.saved_changes?
+          notification_kind = "conversation_assigned" if record.saved_change_to_assignee_id? &&
+            record.assignee_id && record.assignee_id != membership.user_id
+          if record.saved_changes?
+            OutboxEvent.record!(conversation: record, type: "conversation.changed", notification_kind: notification_kind)
+          end
           record
         end
         render json: { conversation: conversation_json(conversation) }
@@ -105,6 +157,14 @@ module Api
           created_at: conversation.created_at.iso8601(6),
           updated_at: conversation.updated_at.iso8601(6)
         }
+      end
+
+      def inbox_conversation_json(conversation)
+        conversation_json(conversation).merge(
+          last_customer_message_at: conversation.last_customer_message_at&.iso8601(6),
+          last_read_message_id: conversation.last_read_message_id,
+          unread_count: conversation.unread_count
+        )
       end
 
       def render_conflict(error)

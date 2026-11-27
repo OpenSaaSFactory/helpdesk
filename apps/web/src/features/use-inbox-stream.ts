@@ -18,6 +18,11 @@ export function useInboxStream(token: string, workspaceId: string, sync: () => v
       audience: "agent",
       workspace_id: workspaceId,
     });
+    const notificationIdentifier = JSON.stringify({
+      channel: "HelpdeskChannel",
+      audience: "agent_notifications",
+      workspace_id: workspaceId,
+    });
     let ws: WebSocket | undefined;
     let stopped = false;
     let retry = 1000;
@@ -49,16 +54,21 @@ export function useInboxStream(token: string, workspaceId: string, sync: () => v
 
         if (frame.type === "welcome") {
           socket.send(JSON.stringify({ command: "subscribe", identifier }));
+          socket.send(JSON.stringify({ command: "subscribe", identifier: notificationIdentifier }));
         } else if (frame.type === "confirm_subscription" && frame.identifier === identifier) {
           retry = 1000;
           subscribed = true;
           setConnection("connected");
           scheduleSync();
-        } else if (frame.type === "reject_subscription") {
+        } else if (frame.type === "confirm_subscription" && frame.identifier === notificationIdentifier) {
+          scheduleSync();
+        } else if (frame.type === "reject_subscription" && frame.identifier === identifier) {
           socket.close();
         } else if (
-          frame.identifier === identifier &&
-          (frame.message?.type === "message.created" || frame.message?.type === "conversation.changed")
+          (frame.identifier === identifier &&
+            (frame.message?.type === "message.created" || frame.message?.type === "conversation.changed")) ||
+          (frame.identifier === notificationIdentifier &&
+            (frame.message?.type === "notification.changed" || frame.message?.type === "conversation.read_changed"))
         ) {
           scheduleSync();
         }

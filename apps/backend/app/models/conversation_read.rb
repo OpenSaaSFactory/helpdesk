@@ -1,0 +1,2 @@
+class ConversationRead < ApplicationRecord
+end

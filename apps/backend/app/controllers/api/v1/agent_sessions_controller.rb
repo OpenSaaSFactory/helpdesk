@@ -15,6 +15,12 @@ module Api
         session, token = AgentSession.issue!(user: user)
         render json: { token: token, expires_at: session.expires_at.iso8601(6) }, status: :created
       end
+
+      def destroy
+        session = AgentSession.for_sign_out(bearer_token) || raise(Unauthorized)
+        session.sign_out!
+        head :no_content
+      end
     end
   end
 end
