@@ -11,6 +11,26 @@
   frameUrl.hash = new URLSearchParams({ inbox, parent: location.origin }).toString();
   const storageKey = `opensaasfactory.helpdesk:${base.origin}:${inbox}`;
   const protocol = "opensaasfactory.helpdesk";
+  const registry = Symbol.for("opensaasfactory.helpdesk.widgets");
+  const widgets = window[registry] ??= new Map();
+
+  function widgetFor(inboxId) {
+    const widget = widgets.get(String(inboxId).trim().toLowerCase());
+    if (!widget) throw new Error("Wait for the Helpdesk widget to be ready.");
+    return widget;
+  }
+
+  window.HelpdeskWidget ??= Object.freeze({
+    identify(inboxId, getIdentityToken) {
+      if (typeof getIdentityToken !== "function") {
+        throw new TypeError("Provide a function that fetches a signed Helpdesk identity token.");
+      }
+      widgetFor(inboxId).setIdentity(getIdentityToken);
+    },
+    clearIdentity(inboxId) {
+      widgetFor(inboxId).setIdentity(null);
+    },
+  });
 
   function mount() {
     const existing = document.querySelectorAll("[data-helpdesk-widget]");
@@ -48,6 +68,8 @@
     let started = false;
     let ready = false;
     let session = readSession();
+    let getIdentityToken = null;
+    let generation = 0;
 
     function readSession() {
       try {
@@ -77,6 +99,32 @@
       frame.contentWindow?.postMessage({ protocol, type, ...data }, frameUrl.origin);
     }
 
+    function identityState() {
+      return { generation, member: Boolean(getIdentityToken), session: getIdentityToken ? null : session };
+    }
+
+    function setIdentity(provider) {
+      if (!provider && !getIdentityToken) return;
+      getIdentityToken = provider;
+      generation += 1;
+      if (ready) send("identity", identityState());
+    }
+
+    async function sendProof(id, requestedGeneration) {
+      const provider = getIdentityToken;
+      if (!provider || requestedGeneration !== generation || typeof id !== "string") return;
+      try {
+        const proof = await provider();
+        if (requestedGeneration !== generation) return;
+        if (typeof proof !== "string" || !proof || proof.length > 16384) {
+          throw new Error("No signed member identity was provided.");
+        }
+        send("proof-result", { generation, id, proof });
+      } catch {
+        if (requestedGeneration === generation) send("proof-result", { generation, id });
+      }
+    }
+
     function show(open, returnFocus = true) {
       frame.hidden = !open;
       trigger.setAttribute("aria-expanded", String(open));
@@ -101,9 +149,11 @@
 
       if (message.type === "ready") {
         ready = true;
-        send("init", { session, open: !frame.hidden });
+        send("init", { ...identityState(), open: !frame.hidden });
       } else if (ready && message.type === "session") {
-        storeSession(message.session);
+        if (!getIdentityToken && (message.generation ?? 0) === generation) storeSession(message.session);
+      } else if (ready && message.type === "proof-request") {
+        void sendProof(message.id, message.generation);
       } else if (ready && message.type === "close") {
         show(false);
       }
@@ -112,6 +162,8 @@
     trigger.addEventListener("click", () => show(frame.hidden));
     shadow.append(style, trigger);
     document.body.append(host);
+    widgets.set(inbox, { setIdentity });
+    window.dispatchEvent(new CustomEvent("helpdesk:ready", { detail: { inboxId: inbox } }));
   }
 
   if (document.body) mount();

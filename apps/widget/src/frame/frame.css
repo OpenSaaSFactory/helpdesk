@@ -50,6 +50,16 @@ button:enabled { cursor: pointer; }
 
 .chat-header :focus-visible { outline-color: #fff; }
 
+.chat-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.member-badge {
+  padding: 1px 7px;
+  border: 1px solid #ffffff56;
+  border-radius: 6px;
+  color: #f4eaff;
+  font-size: 12px;
+}
+
 .close {
   position: relative;
   inline-size: 44px;
@@ -192,6 +202,20 @@ button:enabled { cursor: pointer; }
 
 .send:hover:enabled { background: var(--primary-hover); }
 .send:disabled { background: #e8dfef; color: #675772; }
+
+.new-conversation {
+  justify-self: end;
+  min-block-size: 36px;
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8f6fd;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.new-conversation:hover:enabled { border-color: var(--primary); }
 
 .notice {
   margin: 0 0 2px;

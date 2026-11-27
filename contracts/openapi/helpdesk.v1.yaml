@@ -100,6 +100,46 @@ paths:
           $ref: "#/components/responses/SessionCreated"
         "404":
           $ref: "#/components/responses/NotFound"
+  /inboxes/{inbox_id}/member_sessions:
+    parameters:
+      - $ref: "#/components/parameters/InboxId"
+    post:
+      operationId: createMemberVisitorSession
+      summary: Exchange a website member assertion for a short-lived widget session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identity_token]
+              properties:
+                identity_token:
+                  type: string
+                  writeOnly: true
+                  maxLength: 4096
+                  description: HS256 JWT from the website server. Use the identity source ID as issuer and this inbox ID as audience.
+      responses:
+        "201":
+          description: Member session limited to the associated customer and inbox.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expires_at, contact_id, conversation]
+                properties:
+                  token: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  contact_id: { $ref: "#/components/schemas/Id" }
+                  conversation: { $ref: "#/components/schemas/SelectedVisitorConversation" }
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
   /agent/workspaces:
     get:
       operationId: listAgentWorkspaces
@@ -204,6 +244,114 @@ paths:
                   inbox: { $ref: "#/components/schemas/Inbox" }
         "400":
           $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/inboxes/{inbox_id}/identity_source:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/InboxId"
+    patch:
+      operationId: updateInboxIdentitySource
+      summary: Bind an inbox to a member identity source as a workspace administrator
+      security:
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identity_source_id]
+              properties:
+                identity_source_id:
+                  $ref: "#/components/schemas/NullableId"
+                  description: Null removes the binding. Changing the binding revokes active member sessions for the inbox.
+      responses:
+        "200":
+          description: Updated inbox.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [inbox]
+                properties:
+                  inbox: { $ref: "#/components/schemas/Inbox" }
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/identity_sources:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      operationId: listIdentitySources
+      summary: List identity source metadata as a workspace administrator
+      security:
+        - AgentBearer: []
+      responses:
+        "200":
+          description: Identity sources in the workspace.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [identity_sources]
+                properties:
+                  identity_sources:
+                    type: array
+                    items: { $ref: "#/components/schemas/IdentitySource" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createIdentitySource
+      summary: Create a member identity source as a workspace administrator
+      security:
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        "201":
+          $ref: "#/components/responses/IdentityKeyIssued"
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/identity_sources/{source_id}/rotate:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: source_id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    post:
+      operationId: rotateIdentitySigningKey
+      summary: Replace a signing key and revoke member sessions for its source
+      security:
+        - AgentBearer: []
+      responses:
+        "200":
+          $ref: "#/components/responses/IdentityKeyIssued"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -355,6 +503,53 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/InvalidRequest"
+  /visitor/session:
+    delete:
+      operationId: revokeMemberVisitorSession
+      summary: Revoke the authenticated member widget session
+      security:
+        - VisitorBearer: []
+      responses:
+        "204":
+          description: Session revoked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /visitor/conversations:
+    post:
+      operationId: startMemberConversation
+      summary: Start or return a new thread after a resolved member conversation
+      description: Retry with the same previous conversation ID to receive the same successor.
+      security:
+        - VisitorBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [previous_conversation_id]
+              properties:
+                previous_conversation_id: { $ref: "#/components/schemas/Id" }
+      responses:
+        "200":
+          description: The successor conversation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversation]
+                properties:
+                  conversation: { $ref: "#/components/schemas/VisitorConversation" }
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
   /visitor/conversation/messages:
     get:
       operationId: listVisitorMessages
@@ -364,11 +559,17 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/After"
+        - name: conversation_id
+          in: query
+          description: Explicit conversation for a member session. The session must match the customer and inbox.
+          schema: { $ref: "#/components/schemas/Id" }
       responses:
         "200":
           $ref: "#/components/responses/MessageCollection"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/InvalidRequest"
     post:
@@ -387,6 +588,9 @@ paths:
               properties:
                 client_message_id:
                   $ref: "#/components/schemas/Id"
+                conversation_id:
+                  $ref: "#/components/schemas/NullableId"
+                  description: For member sessions, pin sends and retries to the selected conversation when known.
                 body:
                   type: string
                   minLength: 1
@@ -409,6 +613,8 @@ paths:
           $ref: "#/components/responses/InvalidJson"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           description: The client message ID was already used with a different body.
           content:
@@ -482,6 +688,38 @@ paths:
                   conversation: { $ref: "#/components/schemas/Conversation" }
         "400":
           $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/conversations/{conversation_id}/customer:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: getConversationCustomer
+      summary: Read a customer profile and its workspace conversation history
+      security:
+        - AgentBearer: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+      responses:
+        "200":
+          description: Customer data and conversation history ordered by latest activity.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [customer, conversations, next_cursor]
+                properties:
+                  customer: { $ref: "#/components/schemas/Customer" }
+                  conversations:
+                    type: array
+                    items: { $ref: "#/components/schemas/CustomerConversation" }
+                  next_cursor: { $ref: "#/components/schemas/Cursor" }
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -655,6 +893,11 @@ components:
       scheme: bearer
       description: Session token issued for a visitor and scoped to that visitor's conversation.
   parameters:
+    InboxId:
+      name: inbox_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
     WorkspaceId:
       name: workspace_id
       in: path
@@ -682,6 +925,16 @@ components:
       schema:
         $ref: "#/components/schemas/Id"
   responses:
+    IdentityKeyIssued:
+      description: Identity source with its signing key shown once.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [identity_source, signing_key]
+            properties:
+              identity_source: { $ref: "#/components/schemas/IdentitySource" }
+              signing_key: { type: string }
     SessionCreated:
       description: Session issued. Retain the token for subsequent requests.
       content:
@@ -709,6 +962,9 @@ components:
                   $ref: "#/components/schemas/Message"
               next_cursor:
                 $ref: "#/components/schemas/Cursor"
+              conversation:
+                $ref: "#/components/schemas/SelectedVisitorConversation"
+                description: Included for a member widget session.
     InvalidJson:
       description: The HTTP body is malformed JSON.
       content:
@@ -767,10 +1023,47 @@ components:
         workspace_id: { $ref: "#/components/schemas/Id" }
     Inbox:
       type: object
+      required: [id, name, identity_source_id]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        identity_source_id: { $ref: "#/components/schemas/NullableId" }
+    IdentitySource:
+      type: object
       required: [id, name]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         name: { type: string }
+    Customer:
+      type: object
+      required: [id, name, email, phone, verified, external_member_id]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: [string, "null"] }
+        email: { type: [string, "null"], format: email }
+        phone: { type: [string, "null"] }
+        external_member_id: { type: [string, "null"] }
+        verified: { type: boolean }
+    CustomerConversation:
+      type: object
+      required: [id, inbox_id, inbox_name, status, updated_at, created_at]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        inbox_id: { $ref: "#/components/schemas/Id" }
+        inbox_name: { type: string }
+        status: { $ref: "#/components/schemas/ConversationStatus" }
+        updated_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+    VisitorConversation:
+      type: object
+      required: [id, status]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        status: { $ref: "#/components/schemas/ConversationStatus" }
+    SelectedVisitorConversation:
+      oneOf:
+        - $ref: "#/components/schemas/VisitorConversation"
+        - type: "null"
     InvitationToken:
       type: object
       required: [invitation_token]
@@ -800,6 +1093,8 @@ components:
           $ref: "#/components/schemas/ConversationStatus"
         assignee_id:
           $ref: "#/components/schemas/NullableId"
+        customer_name:
+          type: [string, "null"]
         created_at:
           type: string
           format: date-time

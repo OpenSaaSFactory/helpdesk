@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_27_000400) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_27_000500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -53,19 +53,50 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_000400) do
     t.index ["workspace_id", "event_id"], name: "index_channel_events_on_workspace_id_and_event_id", unique: true
   end
 
+  create_table "contacts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "workspace_id", null: false
+    t.uuid "identity_source_id"
+    t.string "external_member_id", limit: 255
+    t.string "name", limit: 120
+    t.string "email", limit: 254
+    t.string "phone", limit: 80
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["workspace_id", "id"], name: "index_contacts_on_workspace_id_and_id", unique: true
+    t.index ["workspace_id", "identity_source_id", "external_member_id"], name: "index_contacts_workspace_identity", unique: true
+    t.check_constraint "(identity_source_id IS NULL) = (external_member_id IS NULL)", name: "contacts_identity_pair"
+  end
+
   create_table "conversations", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "workspace_id", null: false
     t.uuid "inbox_id", null: false
-    t.uuid "visitor_session_id", null: false
+    t.uuid "visitor_session_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "status", default: "open", null: false
     t.uuid "assignee_id"
+    t.uuid "contact_id", null: false
+    t.uuid "previous_conversation_id"
+    t.index ["previous_conversation_id"], name: "index_conversations_on_previous_conversation_id", unique: true
     t.index ["visitor_session_id"], name: "index_conversations_on_visitor_session_id", unique: true
     t.index ["workspace_id", "assignee_id"], name: "index_conversations_on_workspace_id_and_assignee_id", where: "(assignee_id IS NOT NULL)"
+    t.index ["workspace_id", "contact_id", "updated_at", "id"], name: "index_conversations_customer_history"
     t.index ["workspace_id", "created_at", "id"], name: "index_conversations_on_workspace_id_and_created_at_and_id"
     t.index ["workspace_id", "id"], name: "index_conversations_on_workspace_id_and_id", unique: true
+    t.index ["workspace_id", "inbox_id", "contact_id", "id"], name: "index_conversations_customer_scope", unique: true
+    t.index ["workspace_id", "inbox_id", "contact_id", "status", "updated_at", "id"], name: "index_conversations_customer_current"
     t.check_constraint "status::text = ANY (ARRAY['open'::character varying::text, 'resolved'::character varying::text])", name: "conversations_valid_status"
+  end
+
+  create_table "identity_sources", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "workspace_id", null: false
+    t.string "name", limit: 120, null: false
+    t.text "signing_key_ciphertext", null: false
+    t.integer "key_version", default: 1, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["workspace_id", "id"], name: "index_identity_sources_on_workspace_id_and_id", unique: true
+    t.check_constraint "key_version >= 1", name: "identity_sources_key_version_positive"
   end
 
   create_table "inboxes", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -73,6 +104,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_000400) do
     t.string "name", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.uuid "identity_source_id"
     t.index ["workspace_id", "id"], name: "index_inboxes_on_workspace_id_and_id", unique: true
   end
 
@@ -140,8 +172,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_000400) do
     t.datetime "expires_at", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.uuid "contact_id"
+    t.uuid "current_conversation_id"
+    t.datetime "revoked_at"
     t.index ["token_digest"], name: "index_visitor_sessions_on_token_digest", unique: true
+    t.index ["workspace_id", "contact_id"], name: "index_visitor_sessions_contact"
+    t.index ["workspace_id", "inbox_id", "contact_id", "id"], name: "index_visitor_sessions_customer_scope", unique: true
     t.index ["workspace_id", "inbox_id", "id"], name: "index_visitor_sessions_on_workspace_id_and_inbox_id_and_id", unique: true
+    t.check_constraint "current_conversation_id IS NULL OR contact_id IS NOT NULL", name: "visitor_sessions_current_requires_contact"
   end
 
   create_table "workspace_invitations", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -157,7 +195,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_000400) do
     t.index ["token_digest"], name: "index_workspace_invitations_on_token_digest", unique: true
     t.index ["workspace_id", "email"], name: "index_workspace_invitations_on_workspace_and_email"
     t.check_constraint "accepted_at IS NULL OR revoked_at IS NULL", name: "workspace_invitations_terminal_state"
-    t.check_constraint "role::text = ANY (ARRAY['admin'::character varying, 'agent'::character varying]::text[])", name: "workspace_invitations_valid_role"
+    t.check_constraint "role::text = ANY (ARRAY['admin'::character varying::text, 'agent'::character varying::text])", name: "workspace_invitations_valid_role"
   end
 
   create_table "workspaces", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -170,8 +208,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_000400) do
   add_foreign_key "channel_actions", "users", column: "initiator_id"
   add_foreign_key "channel_actions", "workspaces"
   add_foreign_key "channel_events", "workspaces"
+  add_foreign_key "contacts", "identity_sources", column: ["workspace_id", "identity_source_id"], primary_key: ["workspace_id", "id"]
+  add_foreign_key "contacts", "workspaces"
+  add_foreign_key "conversations", "contacts", column: ["workspace_id", "contact_id"], primary_key: ["workspace_id", "id"]
+  add_foreign_key "conversations", "conversations", column: ["workspace_id", "inbox_id", "contact_id", "previous_conversation_id"], primary_key: ["workspace_id", "inbox_id", "contact_id", "id"], name: "fk_conversations_previous_customer_scope"
   add_foreign_key "conversations", "memberships", column: ["workspace_id", "assignee_id"], primary_key: ["workspace_id", "user_id"]
+  add_foreign_key "conversations", "visitor_sessions", column: ["workspace_id", "inbox_id", "contact_id", "visitor_session_id"], primary_key: ["workspace_id", "inbox_id", "contact_id", "id"], name: "fk_conversations_origin_customer_scope"
   add_foreign_key "conversations", "visitor_sessions", column: ["workspace_id", "inbox_id", "visitor_session_id"], primary_key: ["workspace_id", "inbox_id", "id"]
+  add_foreign_key "identity_sources", "workspaces"
+  add_foreign_key "inboxes", "identity_sources", column: ["workspace_id", "identity_source_id"], primary_key: ["workspace_id", "id"]
   add_foreign_key "inboxes", "workspaces"
   add_foreign_key "memberships", "users"
   add_foreign_key "memberships", "workspaces"
@@ -179,6 +224,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_000400) do
   add_foreign_key "messages", "users", column: "sender_user_id"
   add_foreign_key "outbox_events", "conversations", column: ["workspace_id", "conversation_id"], primary_key: ["workspace_id", "id"]
   add_foreign_key "outbox_events", "messages", column: ["workspace_id", "conversation_id", "message_id"], primary_key: ["workspace_id", "conversation_id", "id"]
+  add_foreign_key "visitor_sessions", "contacts", column: ["workspace_id", "contact_id"], primary_key: ["workspace_id", "id"]
+  add_foreign_key "visitor_sessions", "conversations", column: ["workspace_id", "inbox_id", "contact_id", "current_conversation_id"], primary_key: ["workspace_id", "inbox_id", "contact_id", "id"], name: "fk_visitor_sessions_current_customer_scope"
   add_foreign_key "visitor_sessions", "inboxes", column: ["workspace_id", "inbox_id"], primary_key: ["workspace_id", "id"]
   add_foreign_key "workspace_invitations", "workspaces"
 end

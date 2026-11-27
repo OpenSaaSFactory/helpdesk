@@ -12,7 +12,10 @@
       <header class="chat-header">
         <div>
           <p class="product">Helpdesk</p>
-          <h1 id="chat-title">고객 지원</h1>
+          <div class="chat-heading">
+            <h1 id="chat-title">고객 지원</h1>
+            <span class="member-badge" data-member-badge hidden>회원 상담</span>
+          </div>
         </div>
         <button type="button" class="close" aria-label="고객 지원 대화 닫기" data-close></button>
       </header>
@@ -30,6 +33,7 @@
           <span data-notice-text></span>
           <button type="button" class="retry" data-retry hidden>다시 연결</button>
         </p>
+        <button type="button" class="new-conversation" data-new-conversation hidden>새 문의</button>
         <label for="message">메시지</label>
         <div class="composer-fields">
           <textarea name="message" id="message" rows="2" maxlength="4000" placeholder="문의 내용을 적어주세요" required disabled></textarea>

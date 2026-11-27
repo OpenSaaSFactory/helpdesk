@@ -44,7 +44,7 @@ module Api
         request.request_parameters
       end
 
-      def page(scope)
+      def page(scope, by: :created_at, direction: :asc)
         query = request.query_parameters
         limit = query["limit"]
         if !limit.nil? && (!limit.is_a?(String) || !/\A[1-9][0-9]{0,2}\z/.match?(limit) || limit.to_i > MAX_PAGE_SIZE)
@@ -57,10 +57,11 @@ module Api
           anchor = scope.find_by(id: cursor) if cursor.is_a?(String) && UUID.match?(cursor)
           raise InvalidRequest, "after must identify a record in this collection." unless anchor
 
-          scope = scope.where("(created_at, id) > (?, ?)", anchor.created_at, anchor.id)
+          comparison = direction == :desc ? "<" : ">"
+          scope = scope.where("(#{by}, id) #{comparison} (?, ?)", anchor.public_send(by), anchor.id)
         end
 
-        records = scope.order(:created_at, :id).limit(page_size + 1).to_a
+        records = scope.order(by => direction, id: direction).limit(page_size + 1).to_a
         next_cursor = records[page_size - 1].id if records.length > page_size
         [records.first(page_size), next_cursor]
       end

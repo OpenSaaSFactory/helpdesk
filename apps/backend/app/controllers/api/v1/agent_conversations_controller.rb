@@ -5,7 +5,7 @@ module Api
       rescue_from PersistConversationMessage::Conflict, with: :render_conflict
 
       def index
-        records, next_cursor = page(conversations)
+        records, next_cursor = page(conversations.includes(:contact))
         render json: { conversations: records.map { |conversation| conversation_json(conversation) }, next_cursor: next_cursor }
       end
 
@@ -13,6 +13,26 @@ module Api
         conversation = conversations.find(path_id!(:conversation_id))
         records, next_cursor = page(Message.where(workspace_id: conversation.workspace_id, conversation_id: conversation.id))
         render json: { messages: records.map { |message| message_json(message) }, next_cursor: next_cursor }
+      end
+
+      def customer
+        scope = conversations
+        conversation = scope.includes(:contact).find(path_id!(:conversation_id))
+        contact = conversation.contact
+        records, next_cursor = page(scope.where(contact_id: contact.id).includes(:inbox), by: :updated_at, direction: :desc)
+        render json: {
+          customer: {
+            id: contact.id, name: contact.name, email: contact.email, phone: contact.phone,
+            verified: contact.member?, external_member_id: contact.external_member_id
+          },
+          conversations: records.map do |record|
+            {
+              id: record.id, inbox_id: record.inbox_id, inbox_name: record.inbox.name, status: record.status,
+              updated_at: record.updated_at.iso8601(6), created_at: record.created_at.iso8601(6)
+            }
+          end,
+          next_cursor: next_cursor
+        }
       end
 
       def create_message
@@ -81,6 +101,7 @@ module Api
           inbox_id: conversation.inbox_id,
           status: conversation.status,
           assignee_id: conversation.assignee_id,
+          customer_name: conversation.contact&.name,
           created_at: conversation.created_at.iso8601(6),
           updated_at: conversation.updated_at.iso8601(6)
         }

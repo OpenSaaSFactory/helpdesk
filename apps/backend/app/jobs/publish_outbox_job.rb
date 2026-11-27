@@ -21,7 +21,11 @@ class PublishOutboxJob
       conversation = event.conversation
       notification = { type: event.event_type, conversation_id: conversation.id }
       ActionCable.server.broadcast(HelpdeskChannel.workspace_stream(event.workspace_id), notification)
-      if conversation.visitor_session_id
+      if conversation.contact&.member?
+        ActionCable.server.broadcast(
+          HelpdeskChannel.member_stream(conversation.workspace_id, conversation.inbox_id, conversation.contact_id), notification
+        )
+      elsif conversation.visitor_session_id
         ActionCable.server.broadcast(HelpdeskChannel.visitor_stream(conversation.visitor_session_id), notification)
       end
       event.update!(published_at: Time.current)

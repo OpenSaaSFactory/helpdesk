@@ -24,6 +24,8 @@ docker compose up --build --wait
 
 설치 후 고객 사이트에서 위젯을 열고 메시지를 보내면 상담함에 나타납니다. 상담원은 답변을 보내고 담당자를 지정하거나 대화를 종료할 수 있습니다.
 
+고객 사이트의 로그인 회원과 상담을 연결하려면 관리 화면에서 회원 식별 출처를 만든 뒤, [사이트 서버 서명 및 위젯 연동 안내](apps/widget/README.md#로그인한-회원-연결)를 따릅니다. 상담원은 고객 프로필과 이전 문의를 같은 상담 화면에서 확인할 수 있습니다.
+
 ## 셀프 호스팅
 
 운영에서는 HTTPS 리버스 프록시를 Helpdesk의 로컬 포트에 연결합니다. 기존 `Host`와 WebSocket 업그레이드 헤더를 전달하고, `HELPDESK_PUBLIC_ORIGIN`에 외부에서 사용하는 Helpdesk 주소를 지정합니다. [환경 변수 예시](.env.example)의 변수에 개별 PostgreSQL 비밀번호, `HELPDESK_RAILS_ENV=production`, 생성한 `SECRET_KEY_BASE`를 설정합니다. PostgreSQL과 Redis는 Compose 내부에서만 접속합니다. 서비스 데이터를 복구할 수 있도록 PostgreSQL 볼륨을 백업합니다.

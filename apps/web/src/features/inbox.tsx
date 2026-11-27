@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Inbox as InboxIcon, LogOut, MessageCircle, Radio, RefreshCw, Settings } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, collection, type Conversation, conversationPath, type Member, type Workspace } from "./api";
 import { HelpdeskBrand } from "./brand";
 import { ChannelPanel, channelPath } from "./channel-panel";
@@ -47,6 +47,7 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
   const [mobileDetail, setMobileDetail] = useState(false);
   const [requestedView, setRequestedView] = useState<View>(startInSettings ? "settings" : "inbox");
   const [revision, setRevision] = useState(0);
+  const focusHistorySelection = useRef("");
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
 
   const loadWorkspaces = useCallback(async (signal: AbortSignal) => {
@@ -91,11 +92,18 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
     [conversations.value],
   );
   const visible = sorted.filter((item) => filter === "all" || item.status === filter);
-  const selected = sorted.find((conversation) => conversation.id === selectedId) ?? visible[0];
+  const selected = selectedId ? sorted.find((conversation) => conversation.id === selectedId) : visible[0];
   const listError = workspaces.failed || conversations.failed;
+  useEffect(() => {
+    if (!selected || focusHistorySelection.current !== selected.id) return;
+
+    document.getElementById(`conversation-title-${selected.id}`)?.focus();
+    focusHistorySelection.current = "";
+  }, [selected]);
 
   function changeWorkspace(id: string) {
     setRequestedWorkspace(id);
+    focusHistorySelection.current = "";
     setSelectedId("");
     setFilter("all");
     setMobileDetail(false);
@@ -104,8 +112,17 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
 
   function changeFilter(value: Filter) {
     setFilter(value);
+    focusHistorySelection.current = "";
     setSelectedId("");
     setMobileDetail(false);
+  }
+
+  function openContactConversation(id: string) {
+    focusHistorySelection.current = id;
+    setFilter("all");
+    setSelectedId(id);
+    setMobileDetail(true);
+    if (!sorted.some((conversation) => conversation.id === id)) refresh();
   }
 
   return (
@@ -206,10 +223,14 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
                   <li key={conversation.id}>
                     <button type="button" className={`conversation-item ${isSelected ? "active" : ""}`}
                       data-testid={`conversation-${conversation.id}`} aria-current={isSelected ? "true" : undefined}
-                      onClick={() => { setSelectedId(conversation.id); setMobileDetail(true); }}>
+                      onClick={() => {
+                        focusHistorySelection.current = "";
+                        setSelectedId(conversation.id);
+                        setMobileDetail(true);
+                      }}>
                       <span className="visitor-avatar"><MessageCircle size={17} aria-hidden="true" /></span>
                       <span className="conversation-item-copy">
-                        <span className="conversation-item-title">{visitorLabel(conversation.id)}</span>
+                        <span className="conversation-item-title">{conversation.customer_name || visitorLabel(conversation.id)}</span>
                         <span className="conversation-preview">{conversation.last_message_preview ??
                           (conversation.status === "resolved" ? "종료된 대화" : "웹 채팅")}</span>
                       </span>
@@ -225,7 +246,7 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
           {selected ? (
             <ConversationDetail key={selected.id} conversation={selected} token={token} workspaceId={workspaceId}
               members={members.value} revision={revision} refresh={refresh}
-              expire={expire} back={() => setMobileDetail(false)} />
+              expire={expire} back={() => setMobileDetail(false)} openConversation={openContactConversation} />
           ) : (
             <section className="blank-detail" aria-label="대화 선택">
               <div className="blank-icon"><MessageCircle size={28} aria-hidden="true" /></div>

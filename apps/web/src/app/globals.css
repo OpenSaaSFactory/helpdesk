@@ -271,7 +271,7 @@ ul, ol { padding: 0; margin: 0; list-style: none; }
   color: #2a6762;
 }
 .conversation-item-copy { flex: 1; min-width: 0; display: grid; gap: 3px; }
-.conversation-item-title { font-weight: 690; font-size: 14px; }
+.conversation-item-title { font-weight: 690; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
 .conversation-item-time { padding-top: 2px; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .conversation-chevron { display: none; }
@@ -285,10 +285,13 @@ ul, ol { padding: 0; margin: 0; list-style: none; }
   display: grid;
   min-width: 0;
   min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 236px;
   grid-template-rows: auto minmax(0, 1fr) auto;
   background: var(--canvas);
 }
 .detail-header {
+  grid-column: 1;
+  grid-row: 1;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -308,7 +311,7 @@ ul, ol { padding: 0; margin: 0; list-style: none; }
 .assign-control select { max-width: 150px; min-width: 0; min-height: 38px; border: 0; color: var(--ink); background: var(--surface); cursor: pointer; }
 .assign-control select:disabled { cursor: default; }
 
-.messages { min-width: 0; overflow-y: auto; padding: 18px clamp(15px, 3vw, 34px) 26px; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.messages { grid-column: 1; grid-row: 2; min-width: 0; overflow-y: auto; padding: 18px clamp(15px, 3vw, 34px) 26px; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .message-list { display: grid; gap: 15px; }
 .message-list li { min-width: 0; }
 .message-list article { display: grid; justify-items: start; gap: 4px; }
@@ -321,7 +324,7 @@ ul, ol { padding: 0; margin: 0; list-style: none; }
 .from-agent .message-bubble { background: #dff0e9; border-color: #d4e9e0; border-radius: 12px 3px 12px 12px; }
 .message-notice { margin: 10px auto; text-align: center; color: var(--muted); font-size: 14px; }
 
-.compose-area { padding: 10px clamp(15px, 3vw, 34px) 20px; }
+.compose-area { grid-column: 1; grid-row: 3; padding: 10px clamp(15px, 3vw, 34px) 20px; }
 .composer { background: var(--surface); border: 1px solid #bccdcd; border-radius: 12px; overflow: clip; }
 .composer:focus-within { border-color: #428b81; box-shadow: 0 0 0 2px #dceee9; }
 .composer textarea { display: block; width: 100%; min-height: 74px; max-height: 220px; border: none; border-radius: 0; padding: 13px 16px 6px; background: var(--surface); color: var(--ink); resize: vertical; }
@@ -332,6 +335,48 @@ ul, ol { padding: 0; margin: 0; list-style: none; }
 .composer-footer > .limit-exceeded { color: var(--error); }
 .composer-footer .primary-button { min-height: 37px; font-size: 13px; }
 .resolved-note { padding: 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; color: var(--muted); font-size: 13px; text-align: center; }
+
+.customer-panel {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--rule);
+  background: var(--surface);
+}
+.customer-panel-toggle { display: none; }
+.customer-panel-content { padding: 16px; }
+.customer-card + .customer-card { border-top: 1px solid var(--rule); margin-top: 16px; padding-top: 14px; }
+.customer-card h3 { margin-bottom: 9px; font-size: 14px; letter-spacing: -.02em; }
+.customer-card > strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.customer-verification { display: inline-flex; align-items: center; gap: 5px; margin-top: 3px; color: var(--muted); font-size: 12px; }
+.customer-verification.verified { color: var(--primary-hover); font-weight: 650; }
+.customer-card dl { margin: 13px 0 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 9px; font-size: 12px; }
+.customer-card dt { color: var(--muted); }
+.customer-card dd { margin: 0; overflow-wrap: anywhere; }
+.customer-history-list { display: grid; gap: 5px; }
+.customer-history-list button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+}
+.customer-history-list button:hover { background: var(--canvas); }
+.customer-history-list button[aria-current="true"] { border-color: #a7c9c2; background: var(--primary-tint); }
+.customer-history-list button > span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.customer-history-list strong { font-size: 13px; }
+.customer-history-list span span, .customer-history-list time { color: var(--muted); font-size: 12px; }
+.customer-history-list svg { flex: 0 0 auto; }
+.customer-history-more { margin-top: 9px; font-size: 12px; }
 
 .channel-panel {
   min-height: 0;
@@ -396,6 +441,23 @@ ul, ol { padding: 0; margin: 0; list-style: none; }
 .invitation-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .invitation-list li > div { min-width: 0; overflow-wrap: anywhere; }
 .invitation-list .secondary-button { min-height: 34px; padding: 5px 8px; font-size: 13px; }
+.inbox-identity { display: grid; gap: 4px; margin-top: 12px; }
+.inbox-identity label { color: var(--muted); font-size: 13px; font-weight: 630; }
+.inbox-identity select { width: 100%; }
+.identity-intro { margin-bottom: 10px; }
+.identity-dismiss { margin-top: 9px; }
+
+@media (width <= 1180px) {
+  .conversation-detail { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .customer-panel { grid-column: 1; grid-row: 2; border-left: 0; border-bottom: 1px solid var(--rule); }
+  .customer-panel-toggle { display: flex; justify-content: start; margin: 6px 10px; }
+  .customer-panel-toggle svg:last-child { margin-left: 2px; }
+  .customer-panel-expanded .customer-panel-toggle svg:last-child { transform: rotate(180deg); }
+  .customer-panel-content { display: none; max-height: min(28dvh, 270px); overflow: auto; padding: 5px 12px 12px; }
+  .customer-panel-expanded .customer-panel-content { display: block; }
+  .messages { grid-row: 3; }
+  .compose-area { grid-row: 4; }
+}
 
 @media (width <= 1100px) {
   .console { grid-template-columns: 192px minmax(0, 1fr); }

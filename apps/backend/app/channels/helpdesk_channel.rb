@@ -9,6 +9,10 @@ class HelpdeskChannel < ActionCable::Channel::Base
     "helpdesk:visitor:#{id}"
   end
 
+  def self.member_stream(workspace_id, inbox_id, contact_id)
+    "helpdesk:member:#{workspace_id}:#{inbox_id}:#{contact_id}"
+  end
+
   def subscribed
     stream = authorized_stream
     return reject unless stream
@@ -34,9 +38,15 @@ class HelpdeskChannel < ActionCable::Channel::Base
 
       self.class.workspace_stream(workspace_id.downcase)
     when "visitor"
-      return unless active_session?(VisitorSession)
+      return unless helpdesk_session.is_a?(VisitorSession)
+      session = VisitorSession.find_by(id: helpdesk_session.id)
+      return unless session&.active?
 
-      self.class.visitor_stream(helpdesk_session.id)
+      if session.member?
+        self.class.member_stream(session.workspace_id, session.inbox_id, session.contact_id)
+      else
+        self.class.visitor_stream(session.id)
+      end
     end
   end
 

@@ -1,9 +1,11 @@
-import { Copy, Inbox, Plus, RefreshCw, UserPlus } from "lucide-react";
+import { Copy, Inbox, KeyRound, Plus, RefreshCw, UserPlus } from "lucide-react";
 import { type FormEvent, useCallback, useId, useState } from "react";
 import { api, ApiError } from "./api";
 import { useInboxResource } from "./use-inbox-resource";
 
-type WebInbox = { id: string; name: string };
+type WebInbox = { id: string; name: string; identity_source_id?: string | null };
+type IdentitySource = { id: string; name: string };
+type IssuedIdentityKey = { identity_source: IdentitySource; signing_key: string };
 type Role = "admin" | "agent";
 type Invitation = {
   id: string;
@@ -71,12 +73,17 @@ export function WorkspaceSettings({ workspaceId, token, expire }: {
   const base = `/workspaces/${encodeURIComponent(workspaceId)}`;
   const [inboxRevision, setInboxRevision] = useState(0);
   const [inviteRevision, setInviteRevision] = useState(0);
+  const [identityRevision, setIdentityRevision] = useState(0);
   const [inboxBusy, setInboxBusy] = useState(false);
   const [inviteBusy, setInviteBusy] = useState(false);
+  const [keyOperation, setKeyOperation] = useState("");
+  const [binding, setBinding] = useState<{ inboxId: string; sourceId: string }>();
   const [revoking, setRevoking] = useState<string | null>(null);
   const [inboxError, setInboxError] = useState("");
   const [inviteError, setInviteError] = useState("");
+  const [identityError, setIdentityError] = useState("");
   const [issued, setIssued] = useState<{ invitationId: string; link: string } | null>(null);
+  const [issuedKey, setIssuedKey] = useState<IssuedIdentityKey>();
 
   const loadInboxes = useCallback(async (signal: AbortSignal) => {
     return (await api<{ inboxes: WebInbox[] }>(base + "/inboxes", { token, signal })).inboxes;
@@ -84,8 +91,12 @@ export function WorkspaceSettings({ workspaceId, token, expire }: {
   const loadInvitations = useCallback(async (signal: AbortSignal) => {
     return (await api<{ invitations: Invitation[] }>(base + "/invitations", { token, signal })).invitations;
   }, [base, token]);
+  const loadIdentitySources = useCallback(async (signal: AbortSignal) => {
+    return (await api<{ identity_sources: IdentitySource[] }>(base + "/identity_sources", { token, signal })).identity_sources;
+  }, [base, token]);
   const inboxes = useInboxResource(workspaceId, inboxRevision, loadInboxes, expire);
   const invitations = useInboxResource(workspaceId, inviteRevision, loadInvitations, expire);
+  const identitySources = useInboxResource(workspaceId, identityRevision, loadIdentitySources, expire);
   const issuedStatus = issued && invitations.value?.find((invitation) => invitation.id === issued.invitationId)?.status;
   const showIssued = issued && (!issuedStatus || issuedStatus === "pending");
 
@@ -163,6 +174,64 @@ export function WorkspaceSettings({ workspaceId, token, expire }: {
     }
   }
 
+  async function createIdentitySource(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (keyOperation) return;
+    const form = event.currentTarget;
+    const name = String(new FormData(form).get("name") ?? "").trim();
+    if (!name) {
+      setIdentityError("식별 출처 이름을 입력해 주세요.");
+      return;
+    }
+    setKeyOperation("create");
+    setIdentityError("");
+    try {
+      const result = await api<IssuedIdentityKey>(base + "/identity_sources", { token, method: "POST", body: { name } });
+      setIssuedKey(result);
+      setIdentityRevision((value) => value + 1);
+      form.reset();
+    } catch (failure) {
+      report(failure, "식별 출처를 만들지 못했습니다. 다시 시도해 주세요.", setIdentityError);
+    } finally {
+      setKeyOperation("");
+    }
+  }
+
+  async function rotateIdentityKey(source: IdentitySource) {
+    if (keyOperation || !window.confirm("서명 키를 교체하면 고객 사이트에 새 키를 적용해야 합니다. 키를 교체할까요?")) return;
+
+    setKeyOperation(source.id);
+    setIdentityError("");
+    if (issuedKey?.identity_source.id === source.id) setIssuedKey(undefined);
+    try {
+      const result = await api<IssuedIdentityKey>(base + `/identity_sources/${encodeURIComponent(source.id)}/rotate`, {
+        token, method: "POST",
+      });
+      setIssuedKey(result);
+      setIdentityRevision((value) => value + 1);
+    } catch (failure) {
+      report(failure, "서명 키를 교체하지 못했습니다. 다시 시도해 주세요.", setIdentityError);
+    } finally {
+      setKeyOperation("");
+    }
+  }
+
+  async function bindIdentitySource(inboxId: string, sourceId: string) {
+    if (binding) return;
+    setBinding({ inboxId, sourceId });
+    setInboxError("");
+    try {
+      await api<{ inbox: WebInbox }>(base + `/inboxes/${encodeURIComponent(inboxId)}/identity_source`, {
+        token, method: "PATCH", body: { identity_source_id: sourceId || null },
+      });
+      setInboxRevision((value) => value + 1);
+    } catch (failure) {
+      report(failure, "상담함의 식별 출처를 변경하지 못했습니다.", setInboxError);
+    } finally {
+      setBinding(undefined);
+    }
+  }
+
   return (
     <div className="channel-panel workspace-settings">
       <section className="channel-card" aria-labelledby="web-inboxes-heading">
@@ -178,13 +247,23 @@ export function WorkspaceSettings({ workspaceId, token, expire }: {
         {inboxes.loading && <p className="field-hint settings-notice" role="status">상담함을 불러오는 중입니다.</p>}
         {inboxes.failed && <p className="form-error" role="alert">상담함 목록을 불러오지 못했습니다.</p>}
         <ul className="settings-list" aria-label="웹 상담함 설치 코드">
-          {inboxes.value?.map(({ id, name }) => {
+          {inboxes.value?.map(({ id, name, identity_source_id }) => {
             const snippet = `<script defer src="${window.location.origin}/widget/embed.js"\n  data-inbox-id="${id}"></script>`;
             return (
               <li key={id}>
                 <h3><Inbox size={15} aria-hidden="true" />{name}</h3>
                 <CopyField label="위젯 설치 코드" value={snippet} multiline
                   inputTestId={`widget-snippet-${id}`} buttonTestId={`copy-widget-${id}`} />
+                <div className="inbox-identity">
+                  <label htmlFor={`inbox-identity-source-${id}`}>회원 식별 출처</label>
+                  <select id={`inbox-identity-source-${id}`} data-testid={`inbox-identity-source-${id}`}
+                    value={(binding?.inboxId === id ? binding.sourceId : identity_source_id) ?? ""}
+                    disabled={Boolean(binding) || identitySources.loading || identitySources.failed}
+                    onChange={(event) => void bindIdentitySource(id, event.target.value)}>
+                    <option value="">연결 안 함</option>
+                    {identitySources.value?.map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}
+                  </select>
+                </div>
               </li>
             );
           })}
@@ -234,6 +313,45 @@ export function WorkspaceSettings({ workspaceId, token, expire }: {
                   {revoking === invitation.id ? "취소 중" : "초대 취소"}
                 </button>
               )}
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="channel-card" aria-labelledby="identity-sources-heading">
+        <h2 id="identity-sources-heading">회원 식별 출처</h2>
+        <p className="field-hint identity-intro">같은 회원 체계를 쓰는 웹 상담함에는 같은 식별 출처를 연결하세요.</p>
+        <p className="field-hint identity-intro">셀프 호스팅 환경에서는 서버의 <code>SECRET_KEY_BASE</code>를 고정한 뒤 설정하세요.</p>
+        <form onSubmit={createIdentitySource}>
+          <label htmlFor="identity-source-name">식별 출처 이름</label>
+          <input id="identity-source-name" name="name" data-testid="identity-source-name" maxLength={120} required />
+          <button type="submit" className="primary-button" data-testid="identity-source-create" disabled={Boolean(keyOperation)}>
+            <Plus size={16} aria-hidden="true" />{keyOperation === "create" ? "생성 중" : "식별 출처 만들기"}
+          </button>
+        </form>
+        {identityError && <p className="form-error settings-notice" role="alert">{identityError}</p>}
+        {issuedKey && (
+          <div className="issued-invitation" aria-live="polite">
+            <CopyField key={identityRevision} label={`${issuedKey.identity_source.name} 서명 키`} value={issuedKey.signing_key}
+              inputTestId="identity-signing-key" buttonTestId="identity-signing-key-copy" />
+            <p className="field-hint">서명 키는 발급 직후에만 표시됩니다. 복사하여 고객 사이트 서버에 보관하세요.</p>
+            <button type="button" className="secondary-button identity-dismiss" onClick={() => setIssuedKey(undefined)}>
+              서명 키 닫기
+            </button>
+          </div>
+        )}
+        {identitySources.loading && <p className="field-hint settings-notice" role="status">식별 출처를 불러오는 중입니다.</p>}
+        {identitySources.failed && <p className="form-error" role="alert">식별 출처를 불러오지 못했습니다.</p>}
+        <ul className="settings-list invitation-list" aria-label="회원 식별 출처 목록">
+          {identitySources.value?.map((source) => (
+            <li key={source.id}>
+              <div>
+                <strong>{source.name}</strong>
+                <p className="field-hint">출처 ID {source.id}</p>
+              </div>
+              <button type="button" className="secondary-button" disabled={Boolean(keyOperation)}
+                data-testid={`identity-rotate-${source.id}`} onClick={() => void rotateIdentityKey(source)}>
+                <KeyRound size={15} aria-hidden="true" />{keyOperation === source.id ? "교체 중" : "키 교체"}
+              </button>
             </li>
           ))}
         </ul>

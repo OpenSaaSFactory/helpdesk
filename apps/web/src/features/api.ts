@@ -25,6 +25,7 @@ export type Conversation = {
   last_message_at?: string | null;
   last_message_preview?: string | null;
   channel?: string;
+  customer_name?: string | null;
 };
 
 export type Message = {

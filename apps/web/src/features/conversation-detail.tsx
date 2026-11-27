@@ -1,6 +1,7 @@
 import { ArrowLeft, Check, CornerUpLeft, LoaderCircle, MessageCircle, Send, UserRound } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, collection, type Conversation, conversationPath, type Member, type Message, newMessageId } from "./api";
+import { CustomerPanel } from "./customer-panel";
 import { useInboxResource } from "./use-inbox-resource";
 
 const messageDate = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "long" });
@@ -12,7 +13,7 @@ export function visitorLabel(id: string) {
 }
 
 export function ConversationDetail({
-  conversation, token, workspaceId, members, revision, refresh, expire, back,
+  conversation, token, workspaceId, members, revision, refresh, expire, back, openConversation,
 }: {
   conversation: Conversation;
   token: string;
@@ -22,8 +23,10 @@ export function ConversationDetail({
   refresh: () => void;
   expire: () => void;
   back: () => void;
+  openConversation: (id: string) => void;
 }) {
   const path = conversationPath(workspaceId, conversation.id);
+  const name = conversation.customer_name || visitorLabel(conversation.id);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<"send" | "assign" | "status" | null>(null);
   const [error, setError] = useState("");
@@ -89,14 +92,14 @@ export function ConversationDetail({
   }
 
   return (
-    <section className="conversation-detail" aria-label={visitorLabel(conversation.id)}>
+    <section className="conversation-detail" aria-label={name}>
       <header className="detail-header">
         <button type="button" className="icon-button detail-back" aria-label="상담 목록으로" onClick={back}>
           <ArrowLeft size={20} />
         </button>
         <span className="detail-avatar"><MessageCircle size={20} aria-hidden="true" /></span>
         <div className="detail-heading">
-          <h2>{visitorLabel(conversation.id)}</h2>
+          <h2 id={`conversation-title-${conversation.id}`} tabIndex={-1}>{name}</h2>
           <span className={`conversation-status ${isResolved ? "resolved" : ""}`} data-testid="conversation-status">
             <i aria-hidden="true" />{isResolved ? "종료" : "진행 중"}
           </span>
@@ -183,6 +186,8 @@ export function ConversationDetail({
           </form>
         )}
       </div>
+      <CustomerPanel conversationId={conversation.id} path={path} token={token} revision={revision}
+        expire={expire} openConversation={openConversation} />
     </section>
   );
 }

@@ -18,6 +18,27 @@ module Api
         render json: { inbox: inbox_json(inbox) }, status: :created
       end
 
+      def identity_source
+        inbox = Inbox.find_by!(workspace_id: @membership.workspace_id, id: path_id!(:inbox_id))
+        values = json_parameters
+        raise InvalidRequest, "Provide an identity_source_id or null." unless values.key?("identity_source_id")
+
+        source_id = values["identity_source_id"]
+        unless source_id.nil? || (source_id.is_a?(String) && UUID.match?(source_id))
+          raise InvalidRequest, "identity_source_id must be a UUID or null."
+        end
+
+        inbox.with_lock do
+          source = IdentitySource.find_by!(workspace_id: @membership.workspace_id, id: source_id) if source_id
+          if inbox.identity_source_id != source&.id
+            inbox.update!(identity_source: source)
+            VisitorSession.where(workspace_id: inbox.workspace_id, inbox_id: inbox.id, revoked_at: nil)
+              .where(contact_id: Contact.where.not(identity_source_id: nil).select(:id)).update_all(revoked_at: Time.current)
+          end
+        end
+        render json: { inbox: inbox_json(inbox) }
+      end
+
       private
 
       def require_workspace_admin
@@ -28,7 +49,7 @@ module Api
       end
 
       def inbox_json(inbox)
-        { id: inbox.id, name: inbox.name }
+        { id: inbox.id, name: inbox.name, identity_source_id: inbox.identity_source_id }
       end
     end
   end

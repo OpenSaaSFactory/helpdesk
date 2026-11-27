@@ -41,6 +41,23 @@ class RealtimeAccessTest < ActionCable::Channel::TestCase
     assert_has_stream HelpdeskChannel.visitor_stream(@visitor_session.id)
   end
 
+  test "member streams derive identity and inbox from the session and reject revoked members" do
+    source = IdentitySource.create!(workspace: @workspace, name: "Store", signing_key_ciphertext: "test-ciphertext")
+    @inbox.update!(identity_source: source)
+    member = Contact.create!(workspace: @workspace, identity_source: source, external_member_id: "member-1")
+    visitor_session, = VisitorSession.issue_member!(inbox: @inbox, contact: member)
+    source_other_inbox = Inbox.create!(workspace: @workspace, name: "Second site", identity_source: source)
+
+    stub_connection helpdesk_session: visitor_session
+    subscribe audience: "visitor", workspace_id: @other_workspace.id, inbox_id: source_other_inbox.id, contact_id: SecureRandom.uuid
+    assert subscription.confirmed?
+    assert_has_stream HelpdeskChannel.member_stream(@workspace.id, @inbox.id, member.id)
+
+    visitor_session.revoke!
+    subscribe audience: "visitor"
+    assert subscription.rejected?
+  end
+
   test "expired or wrong audience sessions cannot subscribe" do
     stub_connection helpdesk_session: @visitor_session
     subscribe audience: "agent", workspace_id: @workspace.id
