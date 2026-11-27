@@ -1,0 +1,29 @@
+# Local environment and Rails credential keys
+.env
+.env.*
+!.env.example
+!.env.*.example
+/apps/backend/config/master.key
+/apps/backend/config/credentials/*.key
+
+# JavaScript dependencies and build output
+node_modules/
+.pnpm-store/
+.next/
+out/
+dist/
+*.tsbuildinfo
+
+# Bundler and Rails runtime output
+.bundle/
+vendor/bundle/
+/apps/backend/log/
+/apps/backend/storage/
+/apps/backend/tmp/
+
+# Test results and local files
+coverage/
+playwright-report/
+test-results/
+*.log
+.DS_Store
