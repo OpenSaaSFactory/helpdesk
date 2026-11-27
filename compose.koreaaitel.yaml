@@ -1,0 +1,29 @@
+services:
+  backend:
+    environment:
+      HELPDESK_CONNECTOR_WORKSPACE_ID: ${HELPDESK_CONNECTOR_WORKSPACE_ID:?Set the Helpdesk workspace ID}
+      HELPDESK_CONNECTOR_TOKEN: ${HELPDESK_CONNECTOR_TOKEN:?Set the shared connector token}
+      HELPDESK_CONNECTOR_URL: http://koreaaitel:3000
+
+  proxy:
+    volumes:
+      - ./deploy/nginx/koreaaitel.conf:/etc/nginx/helpdesk-extra/koreaaitel.conf:ro
+
+  koreaaitel:
+    build: ./connectors/koreaaitel
+    environment:
+      HELPDESK_CONNECTOR_TOKEN: ${HELPDESK_CONNECTOR_TOKEN:?Set the shared connector token}
+      CONNECTOR_EVENT_URL: http://backend:3000/api/v1/channel/events
+      KOREAAITEL_ACCOUNT_ID: ${KOREAAITEL_ACCOUNT_ID:?Set the Korea AI Telecom account ID}
+      KOREAAITEL_API_KEY: ${KOREAAITEL_API_KEY:?Set the Korea AI Telecom API key}
+      KOREAAITEL_API_ORIGIN:
+      KOREAAITEL_SMS_FROM: ${KOREAAITEL_SMS_FROM:-}
+      KOREAAITEL_CALL_FROM: ${KOREAAITEL_CALL_FROM:-}
+      KOREAAITEL_CALL_FLOW_ID: ${KOREAAITEL_CALL_FLOW_ID:-}
+      KOREAAITEL_PUBLIC_ORIGIN: ${KOREAAITEL_PUBLIC_ORIGIN:-}
+      KOREAAITEL_SIGNING_KEY: ${KOREAAITEL_SIGNING_KEY:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/up').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

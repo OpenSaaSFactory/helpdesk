@@ -18,4 +18,4 @@ Helpdesk는 웹사이트 방문자와 상담원을 연결하는 셀프 호스팅
 
 ## 검증
 
-현재 저장소에는 디렉토리와 설계 초안이 있다. 문서 PR에서 `git diff --check`와 변경한 상대 링크를 확인한다. 앱별 빌드 및 테스트 명령은 해당 명령을 실행할 수 있게 되는 PR에서 추가한다.
+[백엔드 실행 안내](apps/backend/README.md)에 PostgreSQL 테스트와 초기 워크스페이스 생성 방법이 있다. 위젯과 상담원 콘솔을 연결한 변경은 [브라우저 인수 테스트](tests/e2e/README.md)로 검증한다. 한국AI통신 변경에는 `node --test connectors/koreaaitel/adapter.test.mjs`를 실행한다. 문서 변경에는 `git diff --check`와 상대 링크를 확인한다.

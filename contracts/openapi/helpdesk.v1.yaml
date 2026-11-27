@@ -1,0 +1,569 @@
+openapi: 3.1.0
+info:
+  title: Helpdesk HTTP API
+  version: 1.0.0
+  description: Web chat sessions, agent workflows, and durable conversation history.
+servers:
+  - url: /api/v1
+paths:
+  /agent/sessions:
+    post:
+      operationId: createAgentSession
+      summary: Sign in as an agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+      responses:
+        "201":
+          $ref: "#/components/responses/SessionCreated"
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /inboxes/{inbox_id}/visitor_sessions:
+    parameters:
+      - name: inbox_id
+        in: path
+        required: true
+        description: Public ID of the web chat inbox configured in the widget.
+        schema:
+          $ref: "#/components/schemas/Id"
+    post:
+      operationId: createVisitorSession
+      summary: Open a visitor session
+      responses:
+        "201":
+          $ref: "#/components/responses/SessionCreated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /agent/workspaces:
+    get:
+      operationId: listAgentWorkspaces
+      security:
+        - AgentBearer: []
+      responses:
+        "200":
+          description: Workspaces where the signed-in agent is a member.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workspaces]
+                properties:
+                  workspaces:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, role]
+                      properties:
+                        id: { $ref: "#/components/schemas/Id" }
+                        name: { type: string }
+                        role: { $ref: "#/components/schemas/MemberRole" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /workspaces/{workspace_id}/members:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      operationId: listWorkspaceMembers
+      security:
+        - AgentBearer: []
+      responses:
+        "200":
+          description: Members available for assignment in this workspace.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [members]
+                properties:
+                  members:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, email, role]
+                      properties:
+                        id: { $ref: "#/components/schemas/Id" }
+                        email: { type: string, format: email }
+                        role: { $ref: "#/components/schemas/MemberRole" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /visitor/conversation/messages:
+    get:
+      operationId: listVisitorMessages
+      summary: Read the conversation for the visitor session
+      security:
+        - VisitorBearer: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+      responses:
+        "200":
+          $ref: "#/components/responses/MessageCollection"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+    post:
+      operationId: createVisitorMessage
+      summary: Send a visitor message
+      description: A client message ID is unique within the visitor session. Reuse it with the same body when retrying.
+      security:
+        - VisitorBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_message_id, body]
+              properties:
+                client_message_id:
+                  $ref: "#/components/schemas/Id"
+                body:
+                  type: string
+                  minLength: 1
+                  maxLength: 4000
+                  description: Text with at least one non-whitespace character.
+      responses:
+        "200":
+          description: The same message was already stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageEnvelope"
+        "201":
+          description: The message was stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageEnvelope"
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: The client message ID was already used with a different body.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/conversations:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      operationId: listAgentConversations
+      summary: List conversations in an agent's workspace
+      security:
+        - AgentBearer: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+      responses:
+        "200":
+          description: Conversations ordered by creation time and ID.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversations, next_cursor]
+                properties:
+                  conversations:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Conversation"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/conversations/{conversation_id}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    patch:
+      operationId: updateAgentConversation
+      summary: Assign, unassign, resolve, or reopen a conversation
+      security:
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                status: { $ref: "#/components/schemas/ConversationStatus" }
+                assignee_id:
+                  description: Workspace member's user ID. Null clears the assignment.
+                  $ref: "#/components/schemas/NullableId"
+      responses:
+        "200":
+          description: Updated conversation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversation]
+                properties:
+                  conversation: { $ref: "#/components/schemas/Conversation" }
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/conversations/{conversation_id}/messages:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: listAgentMessages
+      summary: Read messages in a conversation visible to the agent
+      security:
+        - AgentBearer: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+      responses:
+        "200":
+          $ref: "#/components/responses/MessageCollection"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+    post:
+      operationId: createAgentMessage
+      summary: Reply to a conversation as the signed-in agent
+      description: Retry with the same client message ID and body. A newly stored reply reopens a resolved conversation.
+      security:
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_message_id, body]
+              properties:
+                client_message_id: { $ref: "#/components/schemas/Id" }
+                body: { type: string, minLength: 1, maxLength: 4000 }
+      responses:
+        "200":
+          description: The same reply was already stored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageEnvelope" }
+        "201":
+          description: The reply was stored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageEnvelope" }
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The client message ID was already used by this agent with a different body.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/channel/actions:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      operationId: listChannelActions
+      security:
+        - AgentBearer: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+      responses:
+        "200":
+          description: Requests recorded by the workspace's optional channel connector.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [actions, next_cursor]
+                properties:
+                  actions:
+                    type: array
+                    items: { $ref: "#/components/schemas/ChannelAction" }
+                  next_cursor: { $ref: "#/components/schemas/Cursor" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+    post:
+      operationId: createChannelAction
+      security:
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../connectors/channel.v1.yaml#/components/schemas/ActionCommand"
+      responses:
+        "200":
+          description: The previously recorded request and its current submission status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChannelActionEnvelope" }
+        "201":
+          description: New request recorded and submitted for provider acceptance.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChannelActionEnvelope" }
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Request ID already used with different input.
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/channel/events:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      operationId: listChannelEvents
+      security:
+        - AgentBearer: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+      responses:
+        "200":
+          description: Validated connector events for the workspace.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, next_cursor]
+                properties:
+                  events:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "../connectors/channel.v1.yaml#/components/schemas/Event"
+                        - type: object
+                          required: [id]
+                          properties:
+                            id: { $ref: "#/components/schemas/Id" }
+                  next_cursor: { $ref: "#/components/schemas/Cursor" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+components:
+  securitySchemes:
+    AgentBearer:
+      type: http
+      scheme: bearer
+      description: Agent credentials issued by the sign-in endpoint.
+    VisitorBearer:
+      type: http
+      scheme: bearer
+      description: Session token issued for a visitor and scoped to that visitor's conversation.
+  parameters:
+    WorkspaceId:
+      name: workspace_id
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/Id"
+    ConversationId:
+      name: conversation_id
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/Id"
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    After:
+      name: after
+      in: query
+      description: The previous page's next_cursor, when present.
+      schema:
+        $ref: "#/components/schemas/Id"
+  responses:
+    SessionCreated:
+      description: Session issued. Retain the token for subsequent requests.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [token, expires_at]
+            properties:
+              token:
+                type: string
+              expires_at:
+                type: string
+                format: date-time
+    MessageCollection:
+      description: Messages ordered by creation time and ID. History is empty before the first message.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [messages, next_cursor]
+            properties:
+              messages:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Message"
+              next_cursor:
+                $ref: "#/components/schemas/Cursor"
+    InvalidJson:
+      description: The HTTP body is malformed JSON.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    InvalidRequest:
+      description: Invalid request fields or pagination parameters.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Unauthorized:
+      description: Invalid, expired, absent, or wrong-type credentials.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    NotFound:
+      description: The resource is absent or unavailable to the authenticated agent.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+  schemas:
+    Id:
+      type: string
+      format: uuid
+    NullableId:
+      oneOf:
+        - $ref: "#/components/schemas/Id"
+        - type: "null"
+    Cursor:
+      $ref: "#/components/schemas/NullableId"
+    MemberRole:
+      type: string
+      enum: [admin, agent]
+    ConversationStatus:
+      type: string
+      enum: [open, resolved]
+    Conversation:
+      type: object
+      required: [id, inbox_id, status, assignee_id, created_at, updated_at]
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        inbox_id:
+          $ref: "#/components/schemas/Id"
+        status:
+          $ref: "#/components/schemas/ConversationStatus"
+        assignee_id:
+          $ref: "#/components/schemas/NullableId"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Message:
+      type: object
+      required: [id, conversation_id, client_message_id, sender_type, body, created_at]
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        conversation_id:
+          $ref: "#/components/schemas/Id"
+        client_message_id:
+          $ref: "#/components/schemas/Id"
+        sender_type:
+          type: string
+          enum: [visitor, agent]
+        body:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    MessageEnvelope:
+      type: object
+      required: [message]
+      properties:
+        message:
+          $ref: "#/components/schemas/Message"
+    ChannelActionEnvelope:
+      type: object
+      required: [action]
+      properties:
+        action: { $ref: "#/components/schemas/ChannelAction" }
+    ChannelAction:
+      type: object
+      required: [id, request_id, kind, to, status, provider_id, created_at]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        request_id: { $ref: "#/components/schemas/Id" }
+        kind: { type: string, enum: [sms, call] }
+        to: { type: string }
+        status: { type: string, enum: [dispatching, accepted, rejected, unknown] }
+        provider_id: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string

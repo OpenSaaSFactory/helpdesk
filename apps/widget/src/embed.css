@@ -1,0 +1,111 @@
+:host {
+  all: initial;
+  --helpdesk-primary: #542bb7;
+  --helpdesk-focus: #8257dd;
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+}
+
+.launcher,
+.panel {
+  box-sizing: border-box;
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  z-index: 2147483000;
+}
+
+.launcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 54px;
+  padding: 0 18px;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  color: #fff;
+  background: var(--helpdesk-primary);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  box-shadow: 0 7px 24px #28144c42;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  transition: background-color 160ms ease;
+}
+
+.launcher:hover {
+  background: #452291;
+}
+
+.launcher:focus-visible {
+  outline: 3px solid var(--helpdesk-focus);
+  outline-offset: 3px;
+}
+
+.launcher-icon {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-radius: 5px;
+}
+
+.launcher-icon::after {
+  position: absolute;
+  bottom: -4px;
+  left: 3px;
+  width: 5px;
+  height: 5px;
+  background: var(--helpdesk-primary);
+  border-bottom: 2px solid currentColor;
+  border-left: 2px solid currentColor;
+  transform: skewY(-35deg);
+  content: "";
+}
+
+.launcher[aria-expanded="true"] .launcher-icon {
+  width: 16px;
+  height: 16px;
+  border: 0;
+}
+
+.launcher[aria-expanded="true"] .launcher-icon::before,
+.launcher[aria-expanded="true"] .launcher-icon::after {
+  position: absolute;
+  inset: 7px 0 auto;
+  width: 16px;
+  height: 2px;
+  background: currentColor;
+  border: 0;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  content: "";
+}
+
+.launcher[aria-expanded="true"] .launcher-icon::after {
+  transform: rotate(-45deg);
+}
+
+.panel {
+  inline-size: min(388px, calc(100vw - 32px));
+  block-size: min(576px, calc(100dvh - 104px - env(safe-area-inset-bottom, 0px)));
+  bottom: calc(66px + max(16px, env(safe-area-inset-bottom, 0px)));
+  overflow: hidden;
+  color-scheme: light;
+  background: #f8f6fd;
+  border: 1px solid #ddd6e9;
+  border-radius: 24px;
+  box-shadow: 0 14px 55px #21143837, 0 4px 12px #21143816;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launcher {
+    transition: none;
+  }
+}

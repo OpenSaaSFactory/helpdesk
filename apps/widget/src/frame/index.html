@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Helpdesk 고객 지원</title>
+    <link rel="stylesheet" href="./frame.css">
+    <script type="module" src="./frame.js"></script>
+  </head>
+  <body>
+    <main class="chat" aria-labelledby="chat-title">
+      <header class="chat-header">
+        <div>
+          <p class="product">Helpdesk</p>
+          <h1 id="chat-title">고객 지원</h1>
+        </div>
+        <button type="button" class="close" aria-label="고객 지원 대화 닫기" data-close></button>
+      </header>
+
+      <div class="transcript" data-transcript tabindex="0" aria-label="대화 내용">
+        <div class="intro" data-intro>
+          <p class="intro-title">무엇을 도와드릴까요?</p>
+          <p>메시지를 남겨주시면 이곳에서 상담원 답변을 확인할 수 있어요.</p>
+        </div>
+        <ol class="messages" role="log" aria-label="상담 메시지" aria-relevant="additions text" data-messages></ol>
+      </div>
+
+      <form class="composer" data-composer>
+        <p class="notice" role="status" aria-atomic="true" data-notice hidden>
+          <span data-notice-text></span>
+          <button type="button" class="retry" data-retry hidden>다시 연결</button>
+        </p>
+        <label for="message">메시지</label>
+        <div class="composer-fields">
+          <textarea name="message" id="message" rows="2" maxlength="4000" placeholder="문의 내용을 적어주세요" required disabled></textarea>
+          <button type="submit" class="send" disabled>보내기</button>
+        </div>
+      </form>
+    </main>
+  </body>
+</html>

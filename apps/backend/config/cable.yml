@@ -1,0 +1,16 @@
+redis: &redis
+  adapter: redis
+  url: <%= ENV.fetch("REDIS_URL", "redis://127.0.0.1:6379/0").to_json %>
+  channel_prefix: <%= ENV.fetch("HELPDESK_CABLE_PREFIX", "helpdesk_#{Rails.env}").to_json %>
+  # Keep the listener subscribed across a broker restart. Worker retries return
+  # quickly so a failed publish releases its database lock for the next poll.
+  reconnect_attempts: <%= (ENV["HELPDESK_CABLE_PUBLISH_ONLY"] == "1" ? [0] : [0, 1, 2, 4] + Array.new(120, 5)).to_json %>
+
+development:
+  <<: *redis
+
+production:
+  <<: *redis
+
+test:
+  adapter: test

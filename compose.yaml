@@ -1,0 +1,112 @@
+x-rails-environment: &rails-environment
+  RAILS_ENV: ${HELPDESK_RAILS_ENV:-development}
+  SECRET_KEY_BASE:
+  HELPDESK_PUBLIC_ORIGIN: ${HELPDESK_PUBLIC_ORIGIN:-}
+  DB_HOST: db
+  DB_NAME: ${POSTGRES_DB:-helpdesk_development}
+  DB_USER: ${POSTGRES_USER:-helpdesk}
+  DB_PASSWORD: ${POSTGRES_PASSWORD:-helpdesk_dev}
+  REDIS_URL: redis://redis:6379/0
+
+x-backend-image: &backend-image "${COMPOSE_PROJECT_NAME:-helpdesk}-backend"
+
+services:
+  db:
+    image: postgres:19.0-bookworm
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-helpdesk_development}
+      POSTGRES_USER: ${POSTGRES_USER:-helpdesk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-helpdesk_dev}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8.8.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    image: *backend-image
+    build: ./apps/backend
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment: *rails-environment
+    command: ["/bin/sh", "-c", "bin/rails db:prepare && exec bin/rails server -b 0.0.0.0"]
+    healthcheck:
+      test:
+        - CMD
+        - ruby
+        - -rnet/http
+        - -e
+        - "exit(Net::HTTP.get_response(URI('http://127.0.0.1:3000/up')).is_a?(Net::HTTPSuccess))"
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    image: *backend-image
+    pull_policy: never
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      <<: *rails-environment
+      HELPDESK_CABLE_PUBLISH_ONLY: "1"
+    command: ["bundle", "exec", "sidekiq", "-r", "./config/environment.rb", "-q", "outbox"]
+    stop_grace_period: 35s
+    healthcheck:
+      test:
+        - CMD
+        - bundle
+        - exec
+        - ruby
+        - -rsidekiq/api
+        - -rsocket
+        - -e
+        - "Sidekiq.configure_client { |config| config.redis = { url: ENV.fetch('REDIS_URL') } }; exit(Sidekiq::ProcessSet.new.any? { |process| process['hostname'] == Socket.gethostname && !process.stopping? })"
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build: ./apps/web
+
+  widget:
+    build: ./apps/widget
+
+  proxy:
+    image: nginx:1.30.8-alpine
+    depends_on:
+      backend:
+        condition: service_healthy
+      web:
+        condition: service_started
+      widget:
+        condition: service_started
+    ports:
+      - "${HELPDESK_BIND_HOST:-127.0.0.1}:${HELPDESK_API_PORT:-3001}:80"
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/up && wget -q -O /dev/null http://127.0.0.1/ && wget -q -O /dev/null http://127.0.0.1/widget/embed.js"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres_data:
+  redis_data:

@@ -1,0 +1,215 @@
+:root {
+  color-scheme: light;
+  --ink: #281a3d;
+  --muted: #645875;
+  --primary: #542bb7;
+  --primary-hover: #452291;
+  --border: #ded7e8;
+  --focus: #7546ce;
+  background: #f8f6fd;
+  color: var(--ink);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100dvh; }
+button, textarea { color: inherit; font: inherit; }
+button:enabled { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+.chat {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  block-size: 100%;
+}
+
+.chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px 14px 20px;
+  background: linear-gradient(108deg, #43208d, #6037bf);
+  color: #fff;
+}
+
+.product {
+  margin: 0 0 2px;
+  color: #efe5ff;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .015em;
+}
+
+.chat-header h1 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.32;
+  letter-spacing: -.02em;
+}
+
+.chat-header :focus-visible { outline-color: #fff; }
+
+.close {
+  position: relative;
+  inline-size: 44px;
+  block-size: 44px;
+  border: 1px solid #ffffff56;
+  border-radius: 14px;
+  background: #ffffff14;
+  transition: background-color 160ms ease;
+}
+
+.close::before,
+.close::after {
+  position: absolute;
+  inset: 20px 12px auto;
+  block-size: 2px;
+  background: #fff;
+  border-radius: 1px;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.close::after { transform: rotate(-45deg); }
+.close:hover { background: #ffffff28; }
+
+.transcript {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 19px 17px;
+}
+
+.transcript:focus-visible { outline-offset: -3px; }
+
+.intro {
+  padding: 15px 14px;
+  color: var(--muted);
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  font-size: 14px;
+}
+
+.intro p { margin: 0; }
+.intro .intro-title { margin-bottom: 2px; color: var(--ink); font-weight: 750; }
+
+.messages {
+  display: grid;
+  gap: 13px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.message {
+  justify-self: start;
+  max-inline-size: 88%;
+}
+
+.message[data-sender-type="visitor"] {
+  justify-self: end;
+  text-align: end;
+}
+
+.message-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 2px 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.message[data-sender-type="visitor"] .message-meta {
+  justify-content: end;
+}
+
+.message-content {
+  margin: 0;
+  padding: 8px 12px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 13px 13px 13px 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+  font-size: 15px;
+}
+
+.message[data-sender-type="visitor"] .message-content {
+  background: var(--primary);
+  color: #fff;
+  border-color: transparent;
+  border-radius: 13px 13px 4px;
+}
+
+.composer {
+  display: grid;
+  gap: 5px;
+  padding: 10px 16px 14px;
+  background: #fff;
+  border-top: 1px solid var(--border);
+}
+
+.composer label {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.composer-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.composer textarea {
+  inline-size: 100%;
+  min-block-size: 46px;
+  max-block-size: 130px;
+  padding: 8px 10px;
+  resize: vertical;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fffdff;
+}
+
+.composer textarea::placeholder { color: var(--muted); }
+
+.send {
+  min-inline-size: 67px;
+  min-block-size: 46px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 750;
+  transition: background-color 160ms ease;
+}
+
+.send:hover:enabled { background: var(--primary-hover); }
+.send:disabled { background: #e8dfef; color: #675772; }
+
+.notice {
+  margin: 0 0 2px;
+  color: #722b37;
+  font-size: 13px;
+}
+
+.retry {
+  min-block-size: 44px;
+  padding: 0 9px;
+  color: var(--primary);
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
+}

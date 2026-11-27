@@ -1,0 +1,90 @@
+openapi: 3.1.0
+info:
+  title: Helpdesk channel connector
+  version: 1.0.0
+servers:
+  - url: /
+security:
+  - ConnectorBearer: []
+paths:
+  /v1/actions:
+    post:
+      operationId: dispatchChannelAction
+      summary: Request a provider action
+      description: The caller owns request deduplication and records the result. A successful admission does not imply delivery.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionCommand"
+      responses:
+        "200":
+          description: Result of the provider request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DispatchResult"
+        "400":
+          description: Malformed JSON.
+        "401":
+          description: Invalid connector token.
+  /api/v1/channel/events:
+    post:
+      operationId: ingestChannelEvent
+      summary: Store a provider event on the host
+      description: This endpoint belongs to the host. The adapter authenticates the original provider webhook before forwarding. The host deduplicates by event_id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Event"
+      responses:
+        "204":
+          description: Event persisted or already present.
+        "401":
+          description: Invalid connector token.
+        "404":
+          description: The connector is disabled.
+        "422":
+          description: Invalid normalized event.
+components:
+  securitySchemes:
+    ConnectorBearer:
+      type: http
+      scheme: bearer
+  schemas:
+    ActionCommand:
+      type: object
+      required: [request_id, kind, to]
+      properties:
+        request_id: { type: string, format: uuid }
+        kind: { type: string, enum: [sms, call] }
+        to: { type: string, pattern: '^\+?[0-9]{7,15}$' }
+        body:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 2000
+          description: Required for SMS. Omit or send null for calls.
+    DispatchResult:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [accepted, rejected, unknown] }
+        provider_id:
+          type: string
+          description: Present when the provider accepts the request.
+    Event:
+      type: object
+      required: [event_id, kind, provider_id, status, direction, from, to, occurred_at]
+      properties:
+        event_id: { type: string, minLength: 1, maxLength: 100 }
+        kind: { type: string, enum: [sms, call] }
+        provider_id: { type: string, minLength: 1, maxLength: 100 }
+        status: { type: string, minLength: 1, maxLength: 100 }
+        direction: { type: string, enum: [inbound, outbound] }
+        from: { type: string, minLength: 1, maxLength: 100 }
+        to: { type: string, minLength: 1, maxLength: 100 }
+        occurred_at: { type: string, format: date-time }
+        body: { type: string, maxLength: 4000 }
