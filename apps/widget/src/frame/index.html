@@ -29,6 +29,7 @@
       </div>
 
       <div class="chat-footer">
+      <p class="operating-hours" data-operating-hours role="status" aria-atomic="true" hidden></p>
       <section class="reply-email" data-reply-email hidden aria-label="이메일 답변 알림">
         <button type="button" class="reply-email-toggle" data-reply-toggle aria-expanded="false" aria-controls="reply-email-panel">
           이메일로 답변 알림 받기
@@ -60,9 +61,16 @@
           <button type="button" class="retry" data-retry hidden>다시 연결</button>
         </p>
         <button type="button" class="new-conversation" data-new-conversation hidden>새 문의</button>
+        <div class="attachment-draft" data-attachment-draft>
+          <label for="chat-files" class="attach-control">파일 첨부</label>
+          <input type="file" id="chat-files" accept=".jpg,.jpeg,.png,.webp,.pdf" multiple disabled>
+          <p class="attachment-hint">JPEG, PNG, WebP, PDF · 최대 5개 · 각 10 MiB · 합계 25 MiB</p>
+          <p class="attachment-hint" data-attachment-error role="alert" hidden></p>
+          <ul class="attachment-draft-list" data-attachment-queue aria-label="전송할 파일" hidden></ul>
+        </div>
         <label for="message">메시지</label>
         <div class="composer-fields">
-          <textarea name="message" id="message" rows="2" maxlength="4000" placeholder="문의 내용을 적어주세요" required disabled></textarea>
+          <textarea name="message" id="message" rows="2" maxlength="4000" placeholder="문의 내용을 적어주세요" disabled></textarea>
           <button type="submit" class="send" disabled>보내기</button>
         </div>
       </form>

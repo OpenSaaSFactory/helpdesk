@@ -1,5 +1,5 @@
 import { BadgeCheck, ChevronDown, ChevronRight, UserRound } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, type Conversation } from "./api";
 import { useInboxResource } from "./use-inbox-resource";
 
@@ -34,13 +34,14 @@ const deliveryLabels = {
 };
 type Delivery = { status: keyof typeof deliveryLabels | null; masked_email: string | null };
 
-export function CustomerPanel({ conversationId, path, token, revision, expire, openConversation }: {
+export function CustomerPanel({ conversationId, path, token, revision, expire, openConversation, tagEditor }: {
   conversationId: string;
   path: string;
   token: string;
   revision: number;
   expire: () => void;
   openConversation: (id: string) => void;
+  tagEditor?: ReactNode;
 }) {
   const contentId = useId();
   const [expanded, setExpanded] = useState(false);
@@ -96,13 +97,14 @@ export function CustomerPanel({ conversationId, path, token, revision, expire, o
 
   const customer = history.value?.customer;
   return (
-    <aside className={`customer-panel ${expanded ? "customer-panel-expanded" : ""}`} aria-label="고객 프로필과 상담 이력">
+    <aside className={`customer-panel ${expanded ? "customer-panel-expanded" : ""}`} aria-label="고객 정보와 상담 관리">
       <button className="customer-panel-toggle secondary-button" type="button" aria-controls={contentId}
         aria-expanded={expanded} onClick={() => setExpanded(!expanded)} data-testid="customer-panel-toggle">
-        <UserRound size={16} aria-hidden="true" /> 고객 정보와 상담 이력
+        <UserRound size={16} aria-hidden="true" /> 고객 정보와 상담 관리
         <ChevronDown size={15} aria-hidden="true" />
       </button>
       <div id={contentId} className="customer-panel-content">
+        {tagEditor}
         <section className="customer-card" aria-label="고객 정보" data-testid="customer-profile">
           <h3>고객 정보</h3>
           {history.loading && <p className="field-hint" role="status">고객 정보를 불러오는 중입니다.</p>}

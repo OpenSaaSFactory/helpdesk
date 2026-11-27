@@ -9,6 +9,9 @@ const labels = {
   conversation_reopened: "다시 열린 문의",
   customer_message: "새 고객 메시지",
   conversation_assigned: "담당 상담 배정",
+  conversation_mentioned: "내부 메모에 멘션됨",
+  conversation_routed: "팀 대기열에 들어온 상담",
+  conversation_unsnoozed: "보류 시간이 지난 상담",
 };
 const dateTime = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
 
@@ -18,6 +21,7 @@ export type AgentNotification = {
   type: keyof typeof labels;
   created_at: string;
   read_at: string | null;
+  timeline_entry_id?: string | null;
 };
 
 export function agentNotificationsPath(workspaceId: string) {
@@ -43,7 +47,7 @@ export function NotificationsPanel({ workspaceId, token, notifications, push, re
   push: ReturnType<typeof useAgentBrowserPush>;
   refresh: () => void;
   expire: () => void;
-  openConversation: (id: string) => void;
+  openConversation: (id: string, noteId?: string | null) => void;
   notice: string;
 }) {
   const [pending, setPending] = useState("");
@@ -52,7 +56,7 @@ export function NotificationsPanel({ workspaceId, token, notifications, push, re
   async function act(alert: AgentNotification, open: boolean) {
     if (pending) return;
     if (open && alert.read_at) {
-      openConversation(alert.conversation_id);
+      openConversation(alert.conversation_id, alert.timeline_entry_id);
       return;
     }
     setPending(alert.id);
@@ -61,7 +65,7 @@ export function NotificationsPanel({ workspaceId, token, notifications, push, re
       const { notification } = await api<{ notification: AgentNotification }>(
         agentNotificationsPath(workspaceId) + "/" + encodeURIComponent(alert.id), { token, method: "PATCH" },
       );
-      if (open) openConversation(notification.conversation_id);
+      if (open) openConversation(notification.conversation_id, notification.timeline_entry_id);
       refresh();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) expire();

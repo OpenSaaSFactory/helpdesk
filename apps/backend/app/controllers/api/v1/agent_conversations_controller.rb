@@ -4,19 +4,18 @@ module Api
       rescue_from PersistConversationMessage::InvalidInput, with: :render_invalid_request
       rescue_from PersistConversationMessage::Conflict, with: :render_conflict
       rescue_from AgentInboxQuery::InvalidFilters, with: :render_invalid_request
+      rescue_from ConversationRouting::InvalidChange, with: :render_invalid_request
+      rescue_from AgentTimelineQuery::InvalidFilters, PersistConversationNote::InvalidInput, with: :render_invalid_request
+      rescue_from PersistConversationNote::Conflict, with: :render_note_conflict
 
       def index
         query = request.query_parameters
-        if query.keys.intersect?(%w[view status unread cursor])
+        if query.keys.intersect?(%w[view status unread cursor team_id])
           result = AgentInboxQuery.new(membership_scope.first!).page(query, limit: page_size)
-          return render json: {
-            conversations: result.conversations.map { |conversation| inbox_conversation_json(conversation) },
-            next_cursor: result.next_cursor,
-            unread_conversation_count: result.unread_conversation_count
-          }
+          return render json: inbox_result_json(result)
         end
 
-        records, next_cursor = page(conversations.includes(:contact))
+        records, next_cursor = page(conversations.includes(:contact, :inbox))
         render json: { conversations: records.map { |conversation| conversation_json(conversation) }, next_cursor: next_cursor }
       end
 
@@ -25,16 +24,49 @@ module Api
         render json: { conversation: inbox_conversation_json(conversation) }
       end
 
+      def search
+        membership = membership_scope.first!
+        query = json_parameters.slice("view", "status", "unread", "team_id", "tag_ids", "search_query", "cursor", "after")
+        if query.key?("unread")
+          raise InvalidRequest, "unread must be a boolean." unless [true, false].include?(query["unread"])
+
+          query["unread"] = query["unread"].to_s
+        end
+        result = AgentInboxQuery.new(membership).page(query, limit: page_size)
+        render json: inbox_result_json(result)
+      end
+
       def messages
         conversation = conversations.find(path_id!(:conversation_id))
         order = request.query_parameters["order"]
         raise InvalidRequest, "order must be position." if order && order != "position"
 
-        records, next_cursor = page(conversation.messages, by: order == "position" ? :position : :created_at)
+        records, next_cursor = page(conversation.messages.includes(:attachments), by: order == "position" ? :position : :created_at)
         render json: {
           messages: records.map { |message| order == "position" ? message_json(message).merge(position: message.position) : message_json(message) },
           next_cursor: next_cursor
         }
+      end
+
+      def timeline
+        conversation = conversations.find(path_id!(:conversation_id))
+        result = AgentTimelineQuery.new(conversation).page(request.query_parameters, limit: page_size)
+        render json: {
+          entries: result.entries.map { |record| timeline_entry_json(record) },
+          previous_cursor: result.previous_cursor,
+          next_cursor: result.next_cursor
+        }
+      end
+
+      def create_note
+        result = with_conversation_for_update do |conversation, membership|
+          values = json_parameters
+          PersistConversationNote.call(
+            conversation: conversation, membership: membership, client_request_id: values["client_request_id"],
+            body: values["body"], mentions: values.fetch("mentions", [])
+          )
+        end
+        render json: { entry: result.entry.timeline_json }, status: result.created ? :created : :ok
       end
 
       def read
@@ -84,25 +116,21 @@ module Api
       end
 
       def create_message
-        result = with_conversation_for_update do |conversation, membership|
+        result = with_conversation_for_update(routing: true) do |conversation, membership|
           values = json_parameters
+          session = AgentSession.authenticate(bearer_token) || raise(Unauthorized)
           PersistConversationMessage.call(
             conversation: conversation, agent: membership.user,
-            client_message_id: values["client_message_id"], body: values["body"]
+            client_message_id: values["client_message_id"], body: values["body"], attachment_ids: values.fetch("attachment_ids", []),
+            attachment_access: ConversationAttachmentAccess.for_conversation(session, conversation, "agent")
           )
         end
         render json: { message: message_json(result.message) }, status: result.created ? :created : :ok
       end
 
       def update
-        conversation = with_conversation_for_update do |record, membership|
-          record.update!(workflow_changes(membership.workspace_id))
-          notification_kind = "conversation_assigned" if record.saved_change_to_assignee_id? &&
-            record.assignee_id && record.assignee_id != membership.user_id
-          if record.saved_changes?
-            OutboxEvent.record!(conversation: record, type: "conversation.changed", notification_kind: notification_kind)
-          end
-          record
+        conversation = with_conversation_for_update(routing: true) do |record, membership|
+          ConversationRouting.update!(record, actor: membership.user, changes: json_parameters)
         end
         render json: { conversation: conversation_json(conversation) }
       end
@@ -119,32 +147,19 @@ module Api
         Membership.where(user_id: session.user_id, workspace_id: path_id!(:workspace_id))
       end
 
-      def with_conversation_for_update
-        ApplicationRecord.transaction do
-          membership = membership_scope.lock("FOR KEY SHARE").first!
-          conversation = Conversation.lock.find_by!(workspace_id: membership.workspace_id, id: path_id!(:conversation_id))
-          yield conversation, membership
+      def with_conversation_for_update(routing: false, &block)
+        scope = membership_scope
+        if routing
+          ConversationRouting.synchronize(scope.first!.workspace_id) { lock_conversation(scope, &block) }
+        else
+          ApplicationRecord.transaction { lock_conversation(scope, &block) }
         end
       end
 
-      def workflow_changes(workspace_id)
-        values = json_parameters.slice("status", "assignee_id")
-        raise InvalidRequest, "Provide status or assignee_id." if values.empty?
-
-        if values.key?("status") && !Conversation.statuses.key?(values["status"])
-          raise InvalidRequest, "status must be open or resolved."
-        end
-
-        id = values["assignee_id"]
-        if id
-          unless id.is_a?(String) && UUID.match?(id) &&
-              Membership.where(workspace_id: workspace_id, user_id: id).lock("FOR KEY SHARE").take
-            raise InvalidRequest, "assignee_id must identify a member of this workspace."
-          end
-        elsif id == false
-          raise InvalidRequest, "assignee_id must identify a member of this workspace."
-        end
-        values
+      def lock_conversation(scope)
+        membership = scope.lock("FOR KEY SHARE").first!
+        conversation = Conversation.lock.find_by!(workspace_id: membership.workspace_id, id: path_id!(:conversation_id))
+        yield conversation, membership
       end
 
       def conversation_json(conversation)
@@ -153,6 +168,9 @@ module Api
           inbox_id: conversation.inbox_id,
           status: conversation.status,
           assignee_id: conversation.assignee_id,
+          team_id: conversation.team_id,
+          snoozed_until: conversation.snoozed_until&.iso8601(6),
+          routing_timezone: conversation.inbox.business_hours_timezone || "UTC",
           customer_name: conversation.contact&.name,
           created_at: conversation.created_at.iso8601(6),
           updated_at: conversation.updated_at.iso8601(6)
@@ -163,12 +181,40 @@ module Api
         conversation_json(conversation).merge(
           last_customer_message_at: conversation.last_customer_message_at&.iso8601(6),
           last_read_message_id: conversation.last_read_message_id,
-          unread_count: conversation.unread_count
+          unread_count: conversation.unread_count,
+          last_message_preview: conversation.last_message_preview,
+          tags: conversation.conversation_tags.map(&:as_tag_json)
         )
+      end
+
+      def inbox_result_json(result)
+        {
+          conversations: result.conversations.map do |conversation|
+            row = inbox_conversation_json(conversation)
+            match = result.search_matches[conversation.id]
+            match ? row.merge(search_match: match) : row
+          end,
+          next_cursor: result.next_cursor,
+          unread_conversation_count: result.unread_conversation_count
+        }
+      end
+
+      def timeline_entry_json(record)
+        return record.timeline_json unless record.is_a?(Message)
+
+        {
+          id: record.id, kind: "message", created_at: record.created_at.iso8601(6),
+          author: ConversationTimelineEntry.person(record.sender_user),
+          message: message_json(record).merge(position: record.position)
+        }
       end
 
       def render_conflict(error)
         render_error(:conflict, "client_message_id_conflict", error.message)
+      end
+
+      def render_note_conflict(error)
+        render_error(:conflict, "client_request_id_conflict", error.message)
       end
     end
   end

@@ -75,7 +75,7 @@ module Api
       end
 
       def inbox_json(inbox)
-        {
+        data = {
           id: inbox.id, name: inbox.name, identity_source_id: inbox.identity_source_id,
           customer_reply_notifications: {
             configured: !!CustomerReplyMailer.configuration,
@@ -83,6 +83,10 @@ module Api
             return_url: inbox.customer_reply_return_url
           }
         }
+        if inbox.business_hours_timezone || inbox.business_hours_enabled? || inbox.business_hours_schedule.any? || inbox.default_team_id
+          data[:routing] = inbox.routing_json
+        end
+        data
       end
     end
   end

@@ -10,6 +10,11 @@ Helpdesk는 웹사이트 방문자와 상담원을 연결하는 셀프 호스팅
 - 회원 연동, 방문자 세션, 고객별 이전 문의에는 [고객 식별과 상담 이력 명세](docs/specs/customer-identity-and-history.md)를 읽는다.
 - 상담원별 읽음 상태, 미배정 목록, 개인 알림에는 [안 읽음·미배정·상담원 알림 명세](docs/specs/agent-inbox-notifications.md)를 읽는다.
 - 고객이 위젯을 닫은 뒤 받는 이메일과 상담 복귀에는 [고객이 떠난 뒤 답변 알림 명세](docs/specs/customer-reply-notifications.md)를 읽는다.
+- 상담원끼리 남기는 메모, 동료 호출, 담당 변경 이력에는 [내부 메모와 상담 인수인계 명세](docs/specs/internal-notes-and-mentions.md)를 읽는다.
+- 고객과 상담원이 주고받는 이미지와 파일에는 [이미지·파일 첨부 명세](docs/specs/conversation-attachments.md)를 읽는다.
+- 상담 분류와 과거 기록 찾기에는 [상담 태그·검색 명세](docs/specs/conversation-tags-and-search.md)를 읽는다.
+- 팀에서 공통으로 쓰는 답변 문구에는 [저장 답변 명세](docs/specs/saved-replies.md)를 읽는다.
+- 팀별 상담 대기열과 응대 시간에는 [팀 배정·보류·운영시간 명세](docs/specs/team-routing-and-business-hours.md)를 읽는다.
 - [설계 결정 기록](docs/adr/)에는 주요 결정의 근거와 영향이 있다.
 - 외부에 노출하는 인터페이스 작업은 [공개 계약 안내](contracts/README.md)에서 시작한다.
 

@@ -3,32 +3,38 @@ class CreateVisitorMessage
   ExpiredSession = Class.new(StandardError)
   Conflict = PersistConversationMessage::Conflict
 
-  def self.call(visitor_session:, client_message_id:, body:, conversation_id: nil)
-    new(visitor_session:, client_message_id:, body:, conversation_id:).call
+  def self.call(visitor_session:, client_message_id:, body:, conversation_id: nil, attachment_ids: [])
+    new(visitor_session:, client_message_id:, body:, conversation_id:, attachment_ids:).call
   end
 
-  def initialize(visitor_session:, client_message_id:, body:, conversation_id:)
+  def initialize(visitor_session:, client_message_id:, body:, conversation_id:, attachment_ids:)
     @visitor_session = visitor_session
     @client_message_id = client_message_id
     @body = body
     @conversation_id = conversation_id
+    @attachment_ids = attachment_ids
   end
 
   def call
-    PersistConversationMessage.validate!(client_message_id: @client_message_id, body: @body)
+    PersistConversationMessage.validate!(client_message_id: @client_message_id, body: @body, attachment_ids: @attachment_ids)
 
     # Serialize the first conversation and repeated sends for this visitor.
     @visitor_session.with_lock(requires_new: true) do
       raise ExpiredSession unless @visitor_session.active?
 
-      conversation = if @visitor_session.member?
-        MemberConversation.for_message!(
-          @visitor_session, conversation_id: @conversation_id, client_message_id: @client_message_id
+      ConversationRouting.synchronize(@visitor_session.workspace_id) do
+        conversation = if @visitor_session.member?
+          MemberConversation.for_message!(
+            @visitor_session, conversation_id: @conversation_id, client_message_id: @client_message_id
+          )
+        else
+          anonymous_conversation
+        end
+        PersistConversationMessage.call(
+          conversation:, client_message_id: @client_message_id, body: @body, attachment_ids: @attachment_ids,
+          attachment_access: ConversationAttachmentAccess.for_conversation(@visitor_session, conversation, "visitor")
         )
-      else
-        anonymous_conversation
       end
-      PersistConversationMessage.call(conversation: conversation, client_message_id: @client_message_id, body: @body)
     end
   end
 

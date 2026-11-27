@@ -1,0 +1,61 @@
+.footer { flex-wrap: wrap; }
+.footer > button:first-child { min-height: 36px; padding: 5px 8px; font-size: 13px; }
+.footer > button[type="submit"] { margin-inline-start: auto; }
+
+.picker {
+  margin: 4px 10px;
+  padding: 5px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.pickerSearch { display: flex; gap: 4px; align-items: center; }
+.pickerSearch input {
+  flex: 1;
+  min-height: 36px;
+  min-width: 0;
+  width: 100%;
+  padding: 5px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.picker p { margin: 5px 7px; color: var(--muted); font-size: 13px; }
+.picker p button { margin-top: 4px; }
+.results { max-height: min(11rem, 22dvh); overflow-y: auto; overscroll-behavior: contain; }
+.results button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 7px;
+  width: 100%;
+  min-height: 36px;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.results button:is([aria-selected="true"], :hover, :focus-visible) { background: var(--primary-tint); color: var(--primary-hover); }
+.results code, .managementList code { color: var(--muted); overflow-wrap: anywhere; font-size: 12px; }
+
+.formActions, .recordActions, .pageActions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.formActions { margin-block: 4px 8px; }
+.formActions > :global(.primary-button) { margin-top: 0; }
+.managementList { margin-block: 12px; }
+.managementList li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px 12px;
+  padding-block: 9px;
+  border-top: 1px solid var(--rule);
+}
+.managementList strong { display: block; overflow-wrap: anywhere; font-size: 14px; }
+.managementList .status { color: var(--muted); font-size: 12px; }

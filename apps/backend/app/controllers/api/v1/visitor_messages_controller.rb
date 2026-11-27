@@ -10,10 +10,10 @@ module Api
         session = visitor_session!
         conversation = selected_conversation(session)
         messages = conversation ? conversation.messages : Message.none
-        records, next_cursor = page(messages)
+        records, next_cursor = page(messages.includes(:attachments))
         collection = { messages: records.map { |message| message_json(message) }, next_cursor: next_cursor }
         collection[:conversation] = thread_json(conversation) if session.member?
-        render json: collection
+        render json: with_operating_hours(collection, session.inbox)
       end
 
       def create
@@ -25,9 +25,10 @@ module Api
           visitor_session: session,
           client_message_id: values["client_message_id"],
           body: values["body"],
-          conversation_id: values["conversation_id"]
+          conversation_id: values["conversation_id"], attachment_ids: values.fetch("attachment_ids", [])
         )
-        render json: { message: message_json(result.message) }, status: result.created ? :created : :ok
+        envelope = with_operating_hours({ message: message_json(result.message) }, session.inbox)
+        render json: envelope, status: result.created ? :created : :ok
       end
 
       def start_conversation
@@ -39,6 +40,12 @@ module Api
       end
 
       private
+
+      def with_operating_hours(envelope, inbox)
+        hours = BusinessHours.new(inbox).status_at(Time.current)
+        envelope[:operating_hours] = hours if hours
+        envelope
+      end
 
       def selected_conversation(session)
         query = request.query_parameters
@@ -59,7 +66,7 @@ module Api
       end
 
       def render_conflict
-        render_error(:conflict, "client_message_id_conflict", "This client_message_id was already used for another message body.")
+        render_error(:conflict, "client_message_id_conflict", "This client_message_id was already used for different text or attachments.")
       end
 
       def render_open_conversation

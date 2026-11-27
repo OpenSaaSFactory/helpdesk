@@ -1,0 +1,194 @@
+openapi: 3.1.0
+info:
+  title: Helpdesk conversation tags and search
+  version: 1.0.0
+components:
+  pathItems:
+    TagCatalog:
+      parameters:
+        - $ref: "./helpdesk.v1.yaml#/components/parameters/WorkspaceId"
+      get:
+        operationId: listConversationTags
+        summary: List workspace tags, including archived tags
+        security:
+          - AgentBearer: []
+        responses:
+          "200": { $ref: "#/components/responses/TagCollection" }
+          "401": { $ref: "./helpdesk.v1.yaml#/components/responses/Unauthorized" }
+          "404": { $ref: "./helpdesk.v1.yaml#/components/responses/NotFound" }
+      post:
+        operationId: createConversationTag
+        summary: Create a workspace tag as an administrator
+        security:
+          - AgentBearer: []
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name]
+                properties:
+                  name: { $ref: "#/components/schemas/TagName" }
+        responses:
+          "201": { $ref: "#/components/responses/Tag" }
+          "400": { $ref: "./helpdesk.v1.yaml#/components/responses/InvalidJson" }
+          "401": { $ref: "./helpdesk.v1.yaml#/components/responses/Unauthorized" }
+          "404": { $ref: "./helpdesk.v1.yaml#/components/responses/NotFound" }
+          "409": { $ref: "./helpdesk.v1.yaml#/components/responses/Conflict" }
+          "422": { $ref: "./helpdesk.v1.yaml#/components/responses/InvalidRequest" }
+    Tag:
+      parameters:
+        - $ref: "./helpdesk.v1.yaml#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/TagId"
+      patch:
+        operationId: updateConversationTag
+        summary: Rename or archive a tag as an administrator
+        security:
+          - AgentBearer: []
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema:
+                type: object
+                minProperties: 1
+                additionalProperties: false
+                properties:
+                  name: { $ref: "#/components/schemas/TagName" }
+                  archived: { const: true }
+        responses:
+          "200": { $ref: "#/components/responses/Tag" }
+          "400": { $ref: "./helpdesk.v1.yaml#/components/responses/InvalidJson" }
+          "401": { $ref: "./helpdesk.v1.yaml#/components/responses/Unauthorized" }
+          "404": { $ref: "./helpdesk.v1.yaml#/components/responses/NotFound" }
+          "409": { $ref: "./helpdesk.v1.yaml#/components/responses/Conflict" }
+          "422": { $ref: "./helpdesk.v1.yaml#/components/responses/InvalidRequest" }
+    TagLink:
+      parameters:
+        - $ref: "./helpdesk.v1.yaml#/components/parameters/WorkspaceId"
+        - $ref: "./helpdesk.v1.yaml#/components/parameters/ConversationId"
+        - $ref: "#/components/parameters/TagId"
+      put:
+        operationId: assignConversationTag
+        summary: Attach an active tag to a conversation
+        description: Retrying an existing tag link returns the current catalog for the conversation even if the tag has been archived.
+        security:
+          - AgentBearer: []
+        responses:
+          "200": { $ref: "#/components/responses/TagCollection" }
+          "401": { $ref: "./helpdesk.v1.yaml#/components/responses/Unauthorized" }
+          "404": { $ref: "./helpdesk.v1.yaml#/components/responses/NotFound" }
+          "422": { $ref: "./helpdesk.v1.yaml#/components/responses/InvalidRequest" }
+      delete:
+        operationId: removeConversationTag
+        summary: Remove a tag from a conversation
+        security:
+          - AgentBearer: []
+        responses:
+          "200": { $ref: "#/components/responses/TagCollection" }
+          "401": { $ref: "./helpdesk.v1.yaml#/components/responses/Unauthorized" }
+          "404": { $ref: "./helpdesk.v1.yaml#/components/responses/NotFound" }
+    ConversationSearch:
+      parameters:
+        - $ref: "./helpdesk.v1.yaml#/components/parameters/WorkspaceId"
+        - $ref: "./helpdesk.v1.yaml#/components/parameters/Limit"
+      post:
+        operationId: searchAgentConversations
+        summary: Search customer names and public messages and filter conversations by tags
+        security:
+          - AgentBearer: []
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  search_query:
+                    type: string
+                    maxLength: 120
+                    description: An empty search term disables text matching. Nonempty terms must be at least two characters after normalization.
+                  tag_ids:
+                    type: array
+                    description: Include conversations with all of these workspace tags. Archived tags are valid filters.
+                    items: { $ref: "./helpdesk.v1.yaml#/components/schemas/Id" }
+                  view: { type: string, enum: [all, mine, unassigned], default: all }
+                  status: { type: string, enum: [open, snoozed, resolved] }
+                  team_id:
+                    oneOf:
+                      - $ref: "./helpdesk.v1.yaml#/components/schemas/Id"
+                      - const: none
+                  unread: { type: boolean, default: false }
+                  cursor:
+                    type: string
+                    description: Opaque cursor scoped to the workspace, current agent, and criteria.
+        responses:
+          "200":
+            description: A page of accessible conversations ordered by customer activity, with a match for the latest matching public message when present.
+            content:
+              application/json:
+                schema:
+                  type: object
+                  required: [conversations, next_cursor, unread_conversation_count]
+                  properties:
+                    conversations:
+                      type: array
+                      items:
+                        allOf:
+                          - $ref: "./helpdesk.v1.yaml#/components/schemas/OperationalConversation"
+                          - type: object
+                            properties:
+                              search_match: { $ref: "#/components/schemas/ConversationSearchMatch" }
+                    next_cursor: { type: [string, "null"] }
+                    unread_conversation_count: { type: integer, minimum: 0 }
+          "400": { $ref: "./helpdesk.v1.yaml#/components/responses/InvalidJson" }
+          "401": { $ref: "./helpdesk.v1.yaml#/components/responses/Unauthorized" }
+          "404": { $ref: "./helpdesk.v1.yaml#/components/responses/NotFound" }
+          "422": { $ref: "./helpdesk.v1.yaml#/components/responses/InvalidRequest" }
+  parameters:
+    TagId:
+      in: path
+      name: tag_id
+      required: true
+      schema: { $ref: "./helpdesk.v1.yaml#/components/schemas/Id" }
+  schemas:
+    TagName:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: Display name, normalized to NFC and trimmed before validation.
+    ConversationTag:
+      type: object
+      required: [id, name, archived]
+      properties:
+        id: { $ref: "./helpdesk.v1.yaml#/components/schemas/Id" }
+        name: { $ref: "#/components/schemas/TagName" }
+        archived: { type: boolean }
+    ConversationSearchMatch:
+      type: object
+      required: [message_id, excerpt]
+      properties:
+        message_id: { $ref: "./helpdesk.v1.yaml#/components/schemas/Id" }
+        excerpt: { type: string }
+  responses:
+    Tag:
+      description: Persisted workspace tag.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [tag]
+            properties:
+              tag: { $ref: "#/components/schemas/ConversationTag" }
+    TagCollection:
+      description: Workspace catalog or conversation tags, depending on the caller's path.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [tags]
+            properties:
+              tags:
+                type: array
+                items: { $ref: "#/components/schemas/ConversationTag" }

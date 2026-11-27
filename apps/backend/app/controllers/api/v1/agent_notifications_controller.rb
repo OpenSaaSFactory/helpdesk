@@ -43,10 +43,12 @@ module Api
       end
 
       def notification_json(record)
-        {
+        data = {
           id: record.id, conversation_id: record.conversation_id, type: record.kind,
           created_at: record.created_at.iso8601(6), read_at: record.read_at&.iso8601(6)
         }
+        data[:timeline_entry_id] = record.timeline_entry_id if record.timeline_entry_id
+        data
       end
     end
   end

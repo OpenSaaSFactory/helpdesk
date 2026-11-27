@@ -6,6 +6,7 @@ import { api, ApiError, collection, type Message, newMessageId, type Session } f
 import { AuthLayout } from "./auth-layout";
 import { HelpdeskBrand } from "./brand";
 import { useInboxResource } from "./use-inbox-resource";
+import { AttachmentDraftFields, MessageAttachments, useAttachmentDraft } from "./message-attachments";
 
 const base = "/customer_reply";
 const referencePattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.[A-Za-z0-9_-]{43}$/;
@@ -143,9 +144,10 @@ function ReturnConversation({ session, expire }: { session: ReplySession; expire
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const attempted = useRef<{ body: string; id: string } | null>(null);
+  const attempted = useRef<{ content: string; id: string } | null>(null);
   const area = useRef<HTMLOListElement>(null);
   const { token, conversation } = session;
+  const files = useAttachmentDraft({ token, audience: "return", conversationId: conversation.id });
   const path = base + "/messages";
   const load = useCallback((signal: AbortSignal) => collection<"messages", Message>(path, "messages", token, signal), [path, token]);
   const messages = useInboxResource(token, revision, load, expire);
@@ -213,19 +215,25 @@ function ReturnConversation({ session, expire }: { session: ReplySession; expire
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft.trim() || pending) return;
+    if (files.blocked || (!draft.trim() && !files.ids.length) || pending) return;
     setPending(true);
     setError("");
-    const id = attempted.current?.body === draft ? attempted.current.id : newMessageId();
-    attempted.current = { body: draft, id };
+    const attachment_ids = files.ids;
+    const content = JSON.stringify([draft, attachment_ids]);
+    const id = attempted.current?.content === content ? attempted.current.id : newMessageId();
+    attempted.current = { content, id };
     try {
-      await api(path, { token, method: "POST", body: { client_message_id: id, body: draft } });
+      await api(path, { token, method: "POST", body: { client_message_id: id, body: draft, attachment_ids } });
       attempted.current = null;
       setDraft("");
+      files.clear();
       setRevision(value => value + 1);
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 401) expire();
-      else setError("메시지를 보내지 못했어요. 다시 시도해주세요.");
+      else {
+        if (failure instanceof ApiError && failure.status === 409) attempted.current = null;
+        setError("메시지를 보내지 못했어요. 다시 시도해주세요.");
+      }
     } finally {
       setPending(false);
     }
@@ -242,16 +250,22 @@ function ReturnConversation({ session, expire }: { session: ReplySession; expire
           {messages.value?.map(message => (
             <li key={message.id} data-sender={message.sender_type}>
               <strong>{message.sender_type === "agent" ? "상담원" : "나"}</strong>
-              <p data-reply-message={message.sender_type === "agent" ? message.id : undefined}>{message.body}</p>
+              {message.body && <p data-reply-message={message.sender_type === "agent" ? message.id : undefined}>{message.body}</p>}
+              {Boolean(message.attachments?.length) && (
+                <div className="message-attachment-content" data-reply-message={message.sender_type === "agent" && !message.body ? message.id : undefined}>
+                  <MessageAttachments files={message.attachments} token={token} />
+                </div>
+              )}
             </li>
           ))}
         </ol>
         <form onSubmit={event => void send(event)}>
           <label htmlFor="reply-return-message">추가 메시지</label>
           <textarea id="reply-return-message" maxLength={4000} rows={3} value={draft}
-            onChange={event => setDraft(event.target.value)} required disabled={pending} />
+            onChange={event => setDraft(event.target.value)} disabled={pending} />
+          <AttachmentDraftFields draft={files} disabled={pending} />
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button type="submit" className="primary-button" disabled={pending || !draft.trim()}>
+          <button type="submit" className="primary-button" disabled={pending || files.blocked || (!draft.trim() && !files.ids.length)}>
             <Send size={16} aria-hidden="true" /> 보내기
           </button>
         </form>

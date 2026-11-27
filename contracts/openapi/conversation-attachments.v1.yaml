@@ -1,0 +1,110 @@
+openapi: 3.1.0
+info:
+  title: Helpdesk conversation attachments
+  version: v1
+paths:
+  /attachments/uploads:
+    $ref: "#/components/pathItems/AttachmentUpload"
+  /attachments/{attachment_id}:
+    $ref: "#/components/pathItems/AttachmentFile"
+components:
+  pathItems:
+    AttachmentUpload:
+      post:
+        operationId: uploadConversationAttachment
+        summary: Validate and store one file as a private draft
+        description: Drafts expire after 24 hours. This request does not create a conversation. Retry with the same upload ID, file, name and target to retrieve its metadata.
+        security:
+          - AgentBearer: []
+          - VisitorBearer: []
+          - CustomerReplyBearer: []
+        requestBody:
+          required: true
+          content:
+            multipart/form-data:
+              schema:
+                type: object
+                required: [file, client_upload_id, audience]
+                properties:
+                  file:
+                    type: string
+                    format: binary
+                    description: JPEG, PNG, WebP or PDF. The maximum original file size is 10 MiB.
+                  client_upload_id: { $ref: "./helpdesk.v1.yaml#/components/schemas/Id" }
+                  audience: { type: string, enum: [agent, visitor, return] }
+                  workspace_id:
+                    $ref: "./helpdesk.v1.yaml#/components/schemas/Id"
+                    description: Required for agents.
+                  conversation_id:
+                    $ref: "./helpdesk.v1.yaml#/components/schemas/Id"
+                    description: Required for agents. Visitors can set the authorized conversation. Email return sessions are already pinned to one conversation.
+        responses:
+          "200": { $ref: "#/components/responses/DraftAttachment" }
+          "201": { $ref: "#/components/responses/DraftAttachment" }
+          "401": { $ref: "./helpdesk.v1.yaml#/components/responses/Unauthorized" }
+          "404": { $ref: "./helpdesk.v1.yaml#/components/responses/NotFound" }
+          "409": { $ref: "./helpdesk.v1.yaml#/components/responses/Conflict" }
+          "413": { description: The multipart body exceeds 11 MiB. }
+          "422": { $ref: "./helpdesk.v1.yaml#/components/responses/InvalidRequest" }
+          "429":
+            description: The session or workspace upload rate or draft storage limit was reached.
+            headers:
+              Retry-After: { schema: { type: integer } }
+          "503": { description: Attachment storage could not complete this upload. }
+    AttachmentFile:
+      get:
+        operationId: downloadConversationAttachment
+        summary: Read the original file or its generated JPEG preview
+        security:
+          - AgentBearer: []
+          - VisitorBearer: []
+          - CustomerReplyBearer: []
+        parameters:
+          - name: attachment_id
+            in: path
+            required: true
+            schema: { $ref: "./helpdesk.v1.yaml#/components/schemas/Id" }
+          - name: preview
+            in: query
+            description: Use 1 for the generated JPEG preview of an image. PDF files have no preview.
+            schema: { type: string, enum: ["1"] }
+        responses:
+          "200":
+            description: Authorized private file bytes. Originals are sent as downloads.
+            headers:
+              Cache-Control: { schema: { const: no-store } }
+              X-Content-Type-Options: { schema: { const: nosniff } }
+              Content-Disposition: { schema: { type: string } }
+            content:
+              image/jpeg: { schema: { type: string, format: binary } }
+              image/png: { schema: { type: string, format: binary } }
+              image/webp: { schema: { type: string, format: binary } }
+              application/pdf: { schema: { type: string, format: binary } }
+          "401": { $ref: "./helpdesk.v1.yaml#/components/responses/Unauthorized" }
+          "404": { $ref: "./helpdesk.v1.yaml#/components/responses/NotFound" }
+  responses:
+    DraftAttachment:
+      description: Private upload metadata. A draft can be attached only by its owning session.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [attachment]
+            properties:
+              attachment: { $ref: "#/components/schemas/Attachment" }
+  schemas:
+    Attachment:
+      type: object
+      required: [id, filename, content_type, byte_size, preview]
+      properties:
+        id: { $ref: "./helpdesk.v1.yaml#/components/schemas/Id" }
+        filename: { type: string }
+        content_type: { type: string, enum: [image/jpeg, image/png, image/webp, application/pdf] }
+        byte_size: { type: integer, minimum: 1, maximum: 10485760 }
+        preview: { type: boolean }
+    AttachmentIds:
+      type: array
+      uniqueItems: true
+      maxItems: 5
+      description: Ordered IDs of completed uploads belonging to this session and conversation. Total original size is limited to 25 MiB.
+      items: { $ref: "./helpdesk.v1.yaml#/components/schemas/Id" }

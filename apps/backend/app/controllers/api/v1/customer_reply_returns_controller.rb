@@ -74,7 +74,7 @@ module Api
       def messages
         session = return_session!
         result = session.with_active do |conversation|
-          records, next_cursor = page(conversation.messages, by: :position)
+          records, next_cursor = page(conversation.messages.includes(:attachments), by: :position)
           {
             messages: records.map { |message| message_json(message).merge(position: message.position) },
             next_cursor: next_cursor, conversation: conversation_json(conversation)
@@ -86,8 +86,14 @@ module Api
       def reply
         session = return_session!
         values = json_parameters
-        result = session.with_active do |conversation|
-          PersistConversationMessage.call(conversation:, client_message_id: values["client_message_id"], body: values["body"])
+        result = ConversationRouting.synchronize(session.conversation.workspace_id) do
+          session.with_active do |conversation|
+            PersistConversationMessage.call(
+              conversation:, client_message_id: values["client_message_id"], body: values["body"],
+              attachment_ids: values.fetch("attachment_ids", []),
+              attachment_access: ConversationAttachmentAccess.for_conversation(session, conversation, "return")
+            )
+          end
         end
         render json: { message: message_json(result.message).merge(position: result.message.position) },
           status: result.created ? :created : :ok
@@ -126,7 +132,7 @@ module Api
       end
 
       def render_conflict
-        render_error(:conflict, "client_message_id_conflict", "This client_message_id was already used for another message body.")
+        render_error(:conflict, "client_message_id_conflict", "This client_message_id was already used for different text or attachments.")
       end
     end
   end

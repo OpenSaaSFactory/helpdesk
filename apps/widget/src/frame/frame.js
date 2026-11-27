@@ -1,5 +1,7 @@
 import { subscribeToConversation } from "./cable.js";
 import { createReplyEmail } from "./reply-email.js";
+import { createAttachmentDraft, createAttachmentHistory } from "./attachments.js";
+import { showOperatingHours } from "./business-hours.js";
 
 const protocol = "opensaasfactory.helpdesk";
 const options = new URLSearchParams(location.hash.slice(1));
@@ -17,6 +19,7 @@ const newConversation = document.querySelector("[data-new-conversation]");
 const notice = document.querySelector("[data-notice]");
 const noticeText = document.querySelector("[data-notice-text]");
 const retry = document.querySelector("[data-retry]");
+const operatingHours = document.querySelector("[data-operating-hours]");
 const timeFormat = new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit" });
 
 const messagePath = "/api/v1/visitor/conversation/messages";
@@ -34,6 +37,18 @@ const replyEmail = createReplyEmail(request, available => {
   view.notificationAvailable = available;
   reportActivity(view, available);
 });
+const attachmentDraft = createAttachmentDraft({
+  root: document.querySelector("[data-attachment-draft]"),
+  newId: messageId,
+  uploadContext: async () => {
+    const context = view;
+    const session = await openSession(context);
+    context.controller.signal.throwIfAborted();
+    return { token: session.token, conversationId: context.conversation?.id };
+  },
+  onChange: updateComposer,
+});
+const attachmentHistory = createAttachmentHistory(() => view?.session?.token);
 
 class RequestError extends Error {
   constructor(status, token) {
@@ -65,7 +80,8 @@ function updateNotice(text = "", canRetry = false) {
 
 function updateComposer() {
   input.disabled = !validSession(view?.session) || view.sending || view.starting || view.replyBlocked;
-  submit.disabled = input.disabled || !input.value.trim();
+  attachmentDraft.disable(input.disabled);
+  submit.disabled = input.disabled || attachmentDraft.blocked() || (!input.value.trim() && !attachmentDraft.ids().length);
   submit.textContent = view?.sending ? "전송 중" : "보내기";
   memberBadge.hidden = !view?.member || !validSession(view.session);
   newConversation.hidden = memberBadge.hidden || view?.conversation?.status !== "resolved";
@@ -116,6 +132,7 @@ function clearHistory(context) {
   context.historyCursor = undefined;
   context.lastHistoryRead = 0;
   rendered.clear();
+  attachmentHistory.reset();
   messages.replaceChildren();
   intro.hidden = false;
 }
@@ -199,6 +216,7 @@ function flushRevocations() {
 }
 
 function replaceView({ member, generation, session, replyReference }) {
+  showOperatingHours(operatingHours);
   if (view) {
     reportActivity(view, false);
     disconnectSocket(view);
@@ -219,6 +237,7 @@ function replaceView({ member, generation, session, replyReference }) {
     lastHistoryRead: 0,
   };
   input.value = "";
+  attachmentDraft.reset();
   replyEmail.clear();
   updateNotice();
   clearHistory(view);
@@ -245,6 +264,7 @@ function clearExpiredSession(context) {
   disconnectSocket(context);
   clearTimeout(context.expiryTimer);
   context.session = undefined;
+  attachmentDraft.expire();
   if (!context.member) context.conversation = undefined;
   replyEmail.clear();
   clearHistory(context);
@@ -359,9 +379,10 @@ function renderMessage(message) {
     time.textContent = timeFormat.format(timestamp);
     meta.append(time);
   }
-  const content = document.createElement("p");
+  const content = document.createElement("div");
   content.className = "message-content";
   content.textContent = message.body;
+  if (message.attachments?.length) content.append(attachmentHistory.render(message.attachments));
   item.append(meta, content);
 
   const key = `${message.created_at}/${message.id}`;
@@ -397,6 +418,7 @@ async function selectReply(context, token) {
     reportActivity(context, false);
     context.conversation = conversation;
     context.replyReference = undefined;
+    attachmentDraft.reset();
     context.notificationAvailable = false;
     context.conversationRevision += 1;
     replyEmail.clear();
@@ -447,6 +469,7 @@ async function syncHistory(context) {
         }
         if (context !== view || context.session?.token !== token) return;
         if (revision !== context.conversationRevision) break;
+        showOperatingHours(operatingHours, page.operating_hours, context.receivedAfterHours);
         if (context.member && validConversation(page.conversation)) {
           if (context.conversation && context.conversation.id !== page.conversation.id) break;
           context.conversation = page.conversation;
@@ -487,10 +510,13 @@ async function sendMessage(event) {
   event.preventDefault();
   const context = view;
   const body = input.value;
-  if (!context || context.sending || context.starting || !body.trim()) return;
+  const attachmentIds = attachmentDraft.ids();
+  if (!context || context.sending || context.starting || attachmentDraft.blocked() || (!body.trim() && !attachmentIds.length)) return;
 
-  if (context.lastAttempt?.body !== body) {
-    context.lastAttempt = { body, client_message_id: messageId() };
+  const fingerprint = JSON.stringify([body, attachmentIds]);
+  if (context.attemptFingerprint !== fingerprint || !context.lastAttempt) {
+    context.attemptFingerprint = fingerprint;
+    context.lastAttempt = { body, client_message_id: messageId(), attachment_ids: attachmentIds };
     if (context.member && context.conversation) context.lastAttempt.conversation_id = context.conversation.id;
   }
   context.sending = true;
@@ -499,14 +525,17 @@ async function sendMessage(event) {
 
   try {
     const { token } = await openSession(context);
-    const { message } = await request(messagePath, {
+    const { message, operating_hours } = await request(messagePath, {
       token,
       method: "POST",
       body: context.lastAttempt,
       signal: context.controller.signal,
     });
     if (context !== view || context.session?.token !== token) return;
+    context.receivedAfterHours = operating_hours?.open === false;
+    showOperatingHours(operatingHours, operating_hours, context.receivedAfterHours);
     input.value = "";
+    attachmentDraft.reset();
     context.lastAttempt = undefined;
     context.conversation = { id: message.conversation_id, status: "open" };
     renderMessage(message);
@@ -555,6 +584,7 @@ async function startConversation() {
     context.conversation = conversation;
     context.lastAttempt = undefined;
     input.value = "";
+    attachmentDraft.reset();
     clearHistory(context);
     requestSync(context);
   } catch (error) {

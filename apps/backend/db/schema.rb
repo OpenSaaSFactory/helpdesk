@@ -10,9 +10,10 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_27_002700) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+  enable_extension "pg_trgm"
 
   create_table "agent_notifications", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "workspace_id", null: false
@@ -23,10 +24,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
     t.datetime "read_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.uuid "timeline_entry_id"
     t.index ["outbox_event_id", "membership_id"], name: "index_agent_notifications_on_outbox_event_id_and_membership_id", unique: true
+    t.index ["workspace_id", "conversation_id", "timeline_entry_id"], name: "index_agent_notifications_timeline_entry", where: "(timeline_entry_id IS NOT NULL)"
     t.index ["workspace_id", "membership_id", "created_at", "id"], name: "index_agent_notifications_inbox"
     t.index ["workspace_id", "membership_id"], name: "index_agent_notifications_unread", where: "(read_at IS NULL)"
-    t.check_constraint "kind::text = ANY (ARRAY['conversation_started'::character varying::text, 'conversation_reopened'::character varying::text, 'customer_message'::character varying::text, 'conversation_assigned'::character varying::text])", name: "agent_notifications_valid_kind"
+    t.check_constraint "(kind::text = 'conversation_mentioned'::text) = (timeline_entry_id IS NOT NULL)", name: "agent_notifications_valid_timeline_link"
+    t.check_constraint "kind::text = ANY (ARRAY['conversation_started'::character varying, 'conversation_reopened'::character varying, 'customer_message'::character varying, 'conversation_assigned'::character varying, 'conversation_mentioned'::character varying, 'conversation_routed'::character varying, 'conversation_unsnoozed'::character varying]::text[])", name: "agent_notifications_valid_kind"
   end
 
   create_table "agent_push_deliveries", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -68,6 +72,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
     t.index ["user_id"], name: "index_agent_sessions_on_user_id"
   end
 
+  create_table "attachment_upload_limits", force: :cascade do |t|
+    t.string "bucket", null: false
+    t.datetime "window_start", null: false
+    t.integer "count", default: 0, null: false
+    t.index ["bucket", "window_start"], name: "index_attachment_upload_limits_on_bucket_and_window_start", unique: true
+    t.index ["window_start"], name: "index_attachment_upload_limits_on_window_start"
+  end
+
   create_table "channel_actions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "workspace_id", null: false
     t.uuid "initiator_id", null: false
@@ -106,9 +118,37 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
     t.string "phone", limit: 80
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.index "lower(NORMALIZE(name)) gin_trgm_ops", name: "index_contacts_on_searchable_name", using: :gin
     t.index ["workspace_id", "id"], name: "index_contacts_on_workspace_id_and_id", unique: true
     t.index ["workspace_id", "identity_source_id", "external_member_id"], name: "index_contacts_workspace_identity", unique: true
     t.check_constraint "(identity_source_id IS NULL) = (external_member_id IS NULL)", name: "contacts_identity_pair"
+  end
+
+  create_table "conversation_attachments", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "workspace_id", null: false
+    t.uuid "inbox_id", null: false
+    t.uuid "conversation_id"
+    t.uuid "message_id"
+    t.uuid "uploader_id", null: false
+    t.uuid "client_upload_id", null: false
+    t.string "uploader_type", null: false
+    t.string "filename", null: false
+    t.string "content_type", null: false
+    t.string "checksum", null: false
+    t.integer "byte_size", null: false
+    t.integer "position", limit: 2
+    t.string "state", null: false
+    t.datetime "expires_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["expires_at"], name: "index_attachments_on_draft_expiry", where: "(message_id IS NULL)"
+    t.index ["message_id", "position"], name: "index_attachments_on_message_position", unique: true, where: "(message_id IS NOT NULL)"
+    t.index ["workspace_id", "uploader_type", "uploader_id", "client_upload_id"], name: "index_attachments_on_upload_attempt", unique: true
+    t.index ["workspace_id", "uploader_type", "uploader_id"], name: "index_attachments_on_draft_owner", where: "(message_id IS NULL)"
+    t.check_constraint "byte_size >= 1 AND byte_size <= 10485760", name: "attachments_valid_byte_size"
+    t.check_constraint "message_id IS NULL AND \"position\" IS NULL OR message_id IS NOT NULL AND conversation_id IS NOT NULL AND \"position\" IS NOT NULL AND \"position\" >= 1 AND \"position\" <= 5 AND state::text = 'ready'::text", name: "attachments_valid_link"
+    t.check_constraint "state::text = ANY (ARRAY['uploading'::character varying, 'ready'::character varying, 'failed'::character varying]::text[])", name: "attachments_valid_state"
+    t.check_constraint "uploader_type::text = ANY (ARRAY['agent'::character varying, 'visitor'::character varying, 'return'::character varying]::text[])", name: "attachments_valid_uploader_type"
   end
 
   create_table "conversation_reads", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -120,6 +160,41 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
     t.datetime "updated_at", null: false
     t.index ["conversation_id", "last_read_position"], name: "index_conversation_reads_on_message_position"
     t.index ["workspace_id", "user_id", "conversation_id"], name: "index_conversation_reads_on_agent_conversation", unique: true
+  end
+
+  create_table "conversation_tag_links", id: false, force: :cascade do |t|
+    t.uuid "workspace_id", null: false
+    t.uuid "conversation_id", null: false
+    t.uuid "conversation_tag_id", null: false
+    t.index ["conversation_id", "conversation_tag_id"], name: "index_conversation_tag_links_pair", unique: true
+    t.index ["workspace_id", "conversation_tag_id", "conversation_id"], name: "index_conversation_tag_links_filter"
+  end
+
+  create_table "conversation_tags", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "workspace_id", null: false
+    t.string "name", limit: 64, null: false
+    t.string "normalized_name", null: false
+    t.datetime "archived_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["workspace_id", "id"], name: "index_conversation_tags_on_workspace_id_and_id", unique: true
+    t.index ["workspace_id", "normalized_name"], name: "index_conversation_tags_on_workspace_id_and_normalized_name", unique: true
+  end
+
+  create_table "conversation_timeline_entries", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "workspace_id", null: false
+    t.uuid "conversation_id", null: false
+    t.uuid "author_user_id"
+    t.string "kind", null: false
+    t.uuid "client_request_id"
+    t.text "body"
+    t.jsonb "details", null: false
+    t.datetime "created_at", null: false
+    t.index ["conversation_id", "author_user_id", "client_request_id"], name: "index_conversation_timeline_entries_request", unique: true, where: "(client_request_id IS NOT NULL)"
+    t.index ["conversation_id", "created_at", "id"], name: "index_conversation_timeline_entries_order"
+    t.index ["workspace_id", "conversation_id", "id"], name: "index_conversation_timeline_entries_scope", unique: true
+    t.check_constraint "kind::text <> 'internal_note'::text OR author_user_id IS NOT NULL", name: "conversation_timeline_notes_require_author"
+    t.check_constraint "kind::text = 'internal_note'::text AND client_request_id IS NOT NULL AND body IS NOT NULL AND char_length(body) >= 1 AND char_length(body) <= 4000 OR kind::text = 'assignment_changed'::text AND client_request_id IS NULL AND body IS NULL", name: "conversation_timeline_entries_valid_kind_and_fields"
   end
 
   create_table "conversations", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -136,8 +211,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
     t.bigint "last_customer_message_position", default: 0, null: false
     t.bigint "legacy_read_position", default: 0, null: false
     t.bigint "customer_read_reply_position", default: 0, null: false
+    t.uuid "team_id"
+    t.datetime "team_entered_at"
+    t.datetime "snoozed_until"
+    t.uuid "snooze_reservation_id"
     t.index "workspace_id, COALESCE(last_customer_message_at, created_at), id", name: "index_conversations_on_workspace_and_customer_activity"
     t.index ["previous_conversation_id"], name: "index_conversations_on_previous_conversation_id", unique: true
+    t.index ["snoozed_until", "id"], name: "index_conversations_due_snoozes", where: "(snoozed_until IS NOT NULL)"
     t.index ["visitor_session_id"], name: "index_conversations_on_visitor_session_id", unique: true
     t.index ["workspace_id", "assignee_id"], name: "index_conversations_on_workspace_id_and_assignee_id", where: "(assignee_id IS NOT NULL)"
     t.index ["workspace_id", "contact_id", "updated_at", "id"], name: "index_conversations_customer_history"
@@ -145,8 +225,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
     t.index ["workspace_id", "id"], name: "index_conversations_on_workspace_id_and_id", unique: true
     t.index ["workspace_id", "inbox_id", "contact_id", "id"], name: "index_conversations_customer_scope", unique: true
     t.index ["workspace_id", "inbox_id", "contact_id", "status", "updated_at", "id"], name: "index_conversations_customer_current"
+    t.index ["workspace_id", "inbox_id", "id"], name: "index_conversations_on_attachment_scope", unique: true
+    t.index ["workspace_id", "team_id", "team_entered_at", "id"], name: "index_conversations_automatic_routing_queue", where: "(((status)::text = 'open'::text) AND (assignee_id IS NULL) AND (snoozed_until IS NULL) AND (team_id IS NOT NULL))"
+    t.index ["workspace_id", "team_id"], name: "index_conversations_team_queue", where: "(team_id IS NOT NULL)"
+    t.check_constraint "(team_id IS NULL) = (team_entered_at IS NULL)", name: "conversations_valid_team_entry"
     t.check_constraint "customer_read_reply_position >= 0", name: "conversations_customer_read_reply_nonnegative"
     t.check_constraint "legacy_read_position >= 0 AND last_customer_message_position >= legacy_read_position AND (last_customer_message_position = 0) = (last_customer_message_at IS NULL)", name: "conversations_customer_message_positions_valid"
+    t.check_constraint "snoozed_until IS NULL AND snooze_reservation_id IS NULL OR status::text = 'open'::text AND snoozed_until IS NOT NULL AND snooze_reservation_id IS NOT NULL", name: "conversations_valid_snooze"
     t.check_constraint "status::text = ANY (ARRAY['open'::character varying::text, 'resolved'::character varying::text])", name: "conversations_valid_status"
   end
 
@@ -284,7 +369,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
     t.uuid "identity_source_id"
     t.boolean "customer_reply_notifications_enabled", default: false, null: false
     t.string "customer_reply_return_url", limit: 2048
+    t.uuid "default_team_id"
+    t.boolean "business_hours_enabled", default: false, null: false
+    t.string "business_hours_timezone"
+    t.jsonb "business_hours_schedule", default: {}, null: false
+    t.index ["workspace_id", "default_team_id"], name: "index_inboxes_on_workspace_id_and_default_team_id", where: "(default_team_id IS NOT NULL)"
     t.index ["workspace_id", "id"], name: "index_inboxes_on_workspace_id_and_id", unique: true
+    t.check_constraint "NOT business_hours_enabled OR business_hours_timezone IS NOT NULL", name: "inboxes_enabled_business_hours_timezone"
   end
 
   create_table "installation_states", force: :cascade do |t|
@@ -298,10 +389,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
     t.string "role", default: "agent", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "routing_capacity", default: 5, null: false
+    t.datetime "last_auto_assigned_at"
     t.index ["user_id"], name: "index_memberships_on_user_id"
     t.index ["workspace_id", "id"], name: "index_memberships_on_workspace_id_and_id", unique: true
     t.index ["workspace_id", "user_id"], name: "index_memberships_on_workspace_id_and_user_id", unique: true
     t.check_constraint "role::text = ANY (ARRAY['admin'::character varying::text, 'agent'::character varying::text])", name: "memberships_valid_role"
+    t.check_constraint "routing_capacity >= 0 AND routing_capacity <= 100", name: "memberships_valid_routing_capacity"
   end
 
   create_table "messages", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -314,6 +408,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
     t.datetime "updated_at", null: false
     t.uuid "sender_user_id"
     t.bigint "position", null: false
+    t.integer "attachment_count", limit: 2, default: 0, null: false
+    t.index "lower(NORMALIZE(body)) gin_trgm_ops", name: "index_messages_on_searchable_body", using: :gin
     t.index ["conversation_id", "client_message_id"], name: "index_messages_visitor_retry", unique: true, where: "((sender_type)::text = 'visitor'::text)"
     t.index ["conversation_id", "created_at", "id"], name: "index_messages_on_conversation_id_and_created_at_and_id"
     t.index ["conversation_id", "position"], name: "index_messages_on_conversation_and_customer_position", where: "((sender_type)::text = 'visitor'::text)"
@@ -323,7 +419,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
     t.index ["workspace_id", "conversation_id", "id"], name: "index_messages_on_workspace_conversation_and_id", unique: true
     t.index ["workspace_id", "id"], name: "index_messages_on_workspace_id_and_id", unique: true
     t.check_constraint "\"position\" > 0", name: "messages_position_positive"
-    t.check_constraint "char_length(body) >= 1 AND char_length(body) <= 4000", name: "messages_valid_body_length"
+    t.check_constraint "attachment_count >= 0 AND attachment_count <= 5", name: "messages_valid_attachment_count"
+    t.check_constraint "char_length(body) <= 4000 AND (char_length(body) >= 1 OR attachment_count >= 1)", name: "messages_valid_body_length"
     t.check_constraint "sender_type::text = 'visitor'::text AND sender_user_id IS NULL OR sender_type::text = 'agent'::text AND sender_user_id IS NOT NULL", name: "messages_valid_sender_identity"
   end
 
@@ -335,10 +432,48 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
     t.datetime "published_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.uuid "conversation_id", null: false
+    t.uuid "conversation_id"
     t.index ["created_at", "id"], name: "index_outbox_events_pending", where: "(published_at IS NULL)"
     t.index ["message_id", "event_type"], name: "index_outbox_events_on_message_id_and_event_type", unique: true
     t.index ["workspace_id", "conversation_id"], name: "index_outbox_events_on_workspace_id_and_conversation_id"
+    t.check_constraint "event_type::text ~~ 'workspace.%'::text AND conversation_id IS NULL AND message_id IS NULL OR event_type::text !~~ 'workspace.%'::text AND conversation_id IS NOT NULL", name: "outbox_events_valid_scope"
+  end
+
+  create_table "saved_replies", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "workspace_id", null: false
+    t.string "name", limit: 120, null: false
+    t.string "shortcut", limit: 64, null: false
+    t.text "body", null: false
+    t.datetime "archived_at"
+    t.integer "lock_version", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["workspace_id", "name", "id"], name: "index_saved_replies_on_workspace_id_and_name_and_id"
+    t.index ["workspace_id", "shortcut"], name: "index_saved_replies_on_workspace_id_and_shortcut", unique: true
+    t.check_constraint "char_length(body) >= 1 AND char_length(body) <= 4000", name: "saved_replies_valid_body_length"
+    t.check_constraint "shortcut::text ~ '^[a-z0-9_-]{1,64}$'::text", name: "saved_replies_valid_shortcut"
+  end
+
+  create_table "team_memberships", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "workspace_id", null: false
+    t.uuid "team_id", null: false
+    t.uuid "membership_id", null: false
+    t.boolean "auto_assign", default: true, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["team_id", "membership_id"], name: "index_team_memberships_on_team_id_and_membership_id", unique: true
+    t.index ["workspace_id", "membership_id"], name: "index_team_memberships_on_workspace_id_and_membership_id"
+  end
+
+  create_table "teams", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "workspace_id", null: false
+    t.string "name", limit: 120, null: false
+    t.boolean "auto_assign", default: false, null: false
+    t.datetime "archived_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index "workspace_id, lower((name)::text)", name: "index_active_teams_on_workspace_and_name", unique: true, where: "(archived_at IS NULL)"
+    t.index ["workspace_id", "id"], name: "index_teams_on_workspace_id_and_id", unique: true
   end
 
   create_table "users", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -388,6 +523,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
     t.datetime "updated_at", null: false
   end
 
+  add_foreign_key "agent_notifications", "conversation_timeline_entries", column: ["workspace_id", "conversation_id", "timeline_entry_id"], primary_key: ["workspace_id", "conversation_id", "id"], on_delete: :cascade
   add_foreign_key "agent_notifications", "conversations", column: ["workspace_id", "conversation_id"], primary_key: ["workspace_id", "id"], on_delete: :cascade
   add_foreign_key "agent_notifications", "memberships", column: ["workspace_id", "membership_id"], primary_key: ["workspace_id", "id"], on_delete: :cascade
   add_foreign_key "agent_notifications", "outbox_events", on_delete: :cascade
@@ -400,12 +536,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
   add_foreign_key "channel_events", "workspaces"
   add_foreign_key "contacts", "identity_sources", column: ["workspace_id", "identity_source_id"], primary_key: ["workspace_id", "id"]
   add_foreign_key "contacts", "workspaces"
+  add_foreign_key "conversation_attachments", "conversations", column: ["workspace_id", "inbox_id", "conversation_id"], primary_key: ["workspace_id", "inbox_id", "id"], name: "fk_attachments_conversation_scope", on_delete: :cascade
+  add_foreign_key "conversation_attachments", "inboxes", column: ["workspace_id", "inbox_id"], primary_key: ["workspace_id", "id"], on_delete: :cascade
+  add_foreign_key "conversation_attachments", "messages", column: ["workspace_id", "conversation_id", "message_id"], primary_key: ["workspace_id", "conversation_id", "id"], name: "fk_attachments_message_scope", on_delete: :cascade
   add_foreign_key "conversation_reads", "conversations", column: ["workspace_id", "conversation_id"], primary_key: ["workspace_id", "id"], on_delete: :cascade
   add_foreign_key "conversation_reads", "memberships", column: ["workspace_id", "user_id"], primary_key: ["workspace_id", "user_id"], on_delete: :cascade
   add_foreign_key "conversation_reads", "messages", column: ["conversation_id", "last_read_position"], primary_key: ["conversation_id", "position"]
+  add_foreign_key "conversation_tag_links", "conversation_tags", column: ["workspace_id", "conversation_tag_id"], primary_key: ["workspace_id", "id"], on_delete: :cascade
+  add_foreign_key "conversation_tag_links", "conversations", column: ["workspace_id", "conversation_id"], primary_key: ["workspace_id", "id"], on_delete: :cascade
+  add_foreign_key "conversation_tags", "workspaces", on_delete: :cascade
+  add_foreign_key "conversation_timeline_entries", "conversations", column: ["workspace_id", "conversation_id"], primary_key: ["workspace_id", "id"], on_delete: :cascade
   add_foreign_key "conversations", "contacts", column: ["workspace_id", "contact_id"], primary_key: ["workspace_id", "id"]
   add_foreign_key "conversations", "conversations", column: ["workspace_id", "inbox_id", "contact_id", "previous_conversation_id"], primary_key: ["workspace_id", "inbox_id", "contact_id", "id"], name: "fk_conversations_previous_customer_scope"
   add_foreign_key "conversations", "memberships", column: ["workspace_id", "assignee_id"], primary_key: ["workspace_id", "user_id"]
+  add_foreign_key "conversations", "teams", column: ["workspace_id", "team_id"], primary_key: ["workspace_id", "id"]
   add_foreign_key "conversations", "visitor_sessions", column: ["workspace_id", "inbox_id", "contact_id", "visitor_session_id"], primary_key: ["workspace_id", "inbox_id", "contact_id", "id"], name: "fk_conversations_origin_customer_scope"
   add_foreign_key "conversations", "visitor_sessions", column: ["workspace_id", "inbox_id", "visitor_session_id"], primary_key: ["workspace_id", "inbox_id", "id"]
   add_foreign_key "customer_email_challenges", "customer_reply_preferences", on_delete: :cascade
@@ -419,6 +563,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
   add_foreign_key "customer_reply_sessions", "customer_reply_accesses", on_delete: :cascade
   add_foreign_key "identity_sources", "workspaces"
   add_foreign_key "inboxes", "identity_sources", column: ["workspace_id", "identity_source_id"], primary_key: ["workspace_id", "id"]
+  add_foreign_key "inboxes", "teams", column: ["workspace_id", "default_team_id"], primary_key: ["workspace_id", "id"]
   add_foreign_key "inboxes", "workspaces"
   add_foreign_key "memberships", "users"
   add_foreign_key "memberships", "workspaces"
@@ -426,6 +571,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_002200) do
   add_foreign_key "messages", "users", column: "sender_user_id"
   add_foreign_key "outbox_events", "conversations", column: ["workspace_id", "conversation_id"], primary_key: ["workspace_id", "id"]
   add_foreign_key "outbox_events", "messages", column: ["workspace_id", "conversation_id", "message_id"], primary_key: ["workspace_id", "conversation_id", "id"]
+  add_foreign_key "outbox_events", "workspaces", on_delete: :cascade
+  add_foreign_key "saved_replies", "workspaces", on_delete: :cascade
+  add_foreign_key "team_memberships", "memberships", column: ["workspace_id", "membership_id"], primary_key: ["workspace_id", "id"], on_delete: :cascade
+  add_foreign_key "team_memberships", "teams", column: ["workspace_id", "team_id"], primary_key: ["workspace_id", "id"], on_delete: :cascade
+  add_foreign_key "teams", "workspaces"
   add_foreign_key "visitor_sessions", "contacts", column: ["workspace_id", "contact_id"], primary_key: ["workspace_id", "id"]
   add_foreign_key "visitor_sessions", "conversations", column: ["workspace_id", "inbox_id", "contact_id", "current_conversation_id"], primary_key: ["workspace_id", "inbox_id", "contact_id", "id"], name: "fk_visitor_sessions_current_customer_scope"
   add_foreign_key "visitor_sessions", "inboxes", column: ["workspace_id", "inbox_id"], primary_key: ["workspace_id", "id"]

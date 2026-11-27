@@ -74,7 +74,7 @@ module Api
       end
 
       def message_json(message)
-        {
+        data = {
           id: message.id,
           conversation_id: message.conversation_id,
           client_message_id: message.client_message_id,
@@ -82,6 +82,8 @@ module Api
           body: message.body,
           created_at: message.created_at.iso8601(6)
         }
+        data[:attachments] = message.attachments.map(&:public_json) if message.attachment_count.positive?
+        data
       end
 
       def render_error(status, code, message)

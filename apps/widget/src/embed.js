@@ -70,7 +70,7 @@
     frame.title = "Helpdesk 대화";
     frame.hidden = true;
     frame.referrerPolicy = "no-referrer";
-    frame.sandbox = "allow-scripts allow-same-origin allow-forms";
+    frame.sandbox = "allow-scripts allow-same-origin allow-forms allow-downloads";
 
     let started = false;
     let ready = false;

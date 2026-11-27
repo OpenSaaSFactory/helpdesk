@@ -26,11 +26,15 @@ docker compose up --build --wait
 
 상담함에서 **미배정**, **내 담당**, **안 읽음**을 선택해 처리할 대화를 찾을 수 있습니다. 신규 문의와 담당 배정은 **알림함**에 쌓이며, 이전 알림도 다시 열 수 있습니다.
 
+상담원은 **내부 메모**에서 동료를 `@`로 선택해 처리할 내용을 남길 수 있습니다. 동료는 알림함에서 해당 메모를 열고, 상담 타임라인에서 담당 변경 이력을 확인할 수 있습니다. [내부 메모와 상담 인수인계](docs/specs/internal-notes-and-mentions.md)
+
 고객 사이트의 로그인 회원과 상담을 연결하려면 관리 화면에서 회원 식별 출처를 만든 뒤, [사이트 서버 서명 및 위젯 연동 안내](apps/widget/README.md#로그인한-회원-연결)를 따릅니다. 상담원은 고객 프로필과 이전 문의를 같은 상담 화면에서 확인할 수 있습니다.
 
 ## 셀프 호스팅
 
 운영에서는 HTTPS 리버스 프록시를 Helpdesk의 로컬 포트에 연결합니다. 기존 `Host`와 WebSocket 업그레이드 헤더를 전달하고, `HELPDESK_PUBLIC_ORIGIN`에 외부에서 사용하는 Helpdesk 주소를 지정합니다. [환경 변수 예시](.env.example)의 변수에 개별 PostgreSQL 비밀번호, `HELPDESK_RAILS_ENV=production`, 생성한 `SECRET_KEY_BASE`를 설정합니다. PostgreSQL과 Redis는 Compose 내부에서만 접속합니다. 서비스 데이터를 복구할 수 있도록 PostgreSQL 볼륨을 백업합니다.
+
+고객과 상담원은 JPEG·PNG·WebP 이미지와 PDF를 보낼 수 있습니다. 외부 프록시에서 `/api/v1/attachments/uploads`의 요청 한도를 11 MiB로 허용하고, 복구 시 PostgreSQL과 같은 시점의 Compose `attachment_data` 볼륨을 함께 사용합니다. [상담 첨부 안내](docs/specs/conversation-attachments.md)
 
 전화와 문자 연동은 [선택형 한국AI통신 커넥터](connectors/koreaaitel/README.md)에서 설정합니다.
 

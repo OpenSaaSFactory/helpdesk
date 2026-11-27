@@ -6,6 +6,30 @@ info:
 servers:
   - url: /api/v1
 paths:
+  /attachments/uploads:
+    $ref: "./conversation-attachments.v1.yaml#/components/pathItems/AttachmentUpload"
+  /attachments/{attachment_id}:
+    $ref: "./conversation-attachments.v1.yaml#/components/pathItems/AttachmentFile"
+  /workspaces/{workspace_id}/tags:
+    $ref: "./conversation-tags.v1.yaml#/components/pathItems/TagCatalog"
+  /workspaces/{workspace_id}/tags/{tag_id}:
+    $ref: "./conversation-tags.v1.yaml#/components/pathItems/Tag"
+  /workspaces/{workspace_id}/conversations/{conversation_id}/tags/{tag_id}:
+    $ref: "./conversation-tags.v1.yaml#/components/pathItems/TagLink"
+  /workspaces/{workspace_id}/conversations/search:
+    $ref: "./conversation-tags.v1.yaml#/components/pathItems/ConversationSearch"
+  /workspaces/{workspace_id}/saved_replies:
+    $ref: "./saved-replies.v1.yaml#/paths/~1workspaces~1{workspace_id}~1saved_replies"
+  /workspaces/{workspace_id}/saved_replies/{saved_reply_id}:
+    $ref: "./saved-replies.v1.yaml#/paths/~1workspaces~1{workspace_id}~1saved_replies~1{saved_reply_id}"
+  /workspaces/{workspace_id}/teams:
+    $ref: "./team-routing.v1.yaml#/components/pathItems/TeamCatalog"
+  /workspaces/{workspace_id}/teams/{team_id}:
+    $ref: "./team-routing.v1.yaml#/components/pathItems/Team"
+  /workspaces/{workspace_id}/routing_capacity/{user_id}:
+    $ref: "./team-routing.v1.yaml#/components/pathItems/RoutingCapacity"
+  /workspaces/{workspace_id}/inboxes/{inbox_id}/routing:
+    $ref: "./team-routing.v1.yaml#/components/pathItems/InboxRouting"
   /setup:
     get:
       operationId: getSetupAvailability
@@ -643,7 +667,7 @@ paths:
           schema: { $ref: "#/components/schemas/Id" }
       responses:
         "200":
-          $ref: "#/components/responses/MessageCollection"
+          $ref: "./team-routing.v1.yaml#/components/responses/VisitorMessageCollection"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -653,7 +677,7 @@ paths:
     post:
       operationId: createVisitorMessage
       summary: Send a visitor message
-      description: A client message ID is unique within the visitor session. Reuse it with the same body when retrying.
+      description: Reuse the client message ID with the same body and ordered attachments when retrying.
       security:
         - VisitorBearer: []
       requestBody:
@@ -671,22 +695,22 @@ paths:
                   description: For member sessions, pin sends and retries to the selected conversation when known.
                 body:
                   type: string
-                  minLength: 1
                   maxLength: 4000
-                  description: Text with at least one non-whitespace character.
+                  description: Text with at least one non-whitespace character, or an empty string if attachments are present.
+                attachment_ids: { $ref: "./conversation-attachments.v1.yaml#/components/schemas/AttachmentIds" }
       responses:
         "200":
           description: The same message was already stored.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MessageEnvelope"
+                $ref: "./team-routing.v1.yaml#/components/schemas/VisitorMessageEnvelope"
         "201":
           description: The message was stored.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MessageEnvelope"
+                $ref: "./team-routing.v1.yaml#/components/schemas/VisitorMessageEnvelope"
         "400":
           $ref: "#/components/responses/InvalidJson"
         "401":
@@ -694,7 +718,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The client message ID was already used with a different body.
+          description: The client message ID was already used with a different body or ordered attachments.
           content:
             application/json:
               schema:
@@ -718,7 +742,8 @@ paths:
           schema: { type: string, enum: [all, mine, unassigned], default: all }
         - name: status
           in: query
-          schema: { $ref: "#/components/schemas/ConversationStatus" }
+          schema: { $ref: "./team-routing.v1.yaml#/components/schemas/QueueStatus" }
+        - $ref: "./team-routing.v1.yaml#/components/parameters/TeamFilter"
         - name: unread
           in: query
           description: When true, show only conversations with unread customer messages for the signed-in agent.
@@ -783,7 +808,8 @@ paths:
           $ref: "#/components/responses/NotFound"
     patch:
       operationId: updateAgentConversation
-      summary: Assign, unassign, resolve, or reopen a conversation
+      summary: Assign, move, snooze, resolve, or reopen a conversation
+      description: Each actual assignee change is recorded in the staff timeline.
       security:
         - AgentBearer: []
       requestBody:
@@ -798,6 +824,12 @@ paths:
                 assignee_id:
                   description: Workspace member's user ID. Null clears the assignment.
                   $ref: "#/components/schemas/NullableId"
+                team_id:
+                  $ref: "#/components/schemas/NullableId"
+                  description: The current workspace team. Null returns the conversation to the general queue.
+                snoozed_until:
+                  $ref: "./team-routing.v1.yaml#/components/schemas/SnoozeDate"
+                  description: A future timestamp with an explicit UTC offset. Null clears the reservation.
       responses:
         "200":
           description: Updated conversation.
@@ -975,7 +1007,7 @@ paths:
     post:
       operationId: createAgentMessage
       summary: Reply to a conversation as the signed-in agent
-      description: Retry with the same client message ID and body. A newly stored reply reopens a resolved conversation.
+      description: Retry with the same client message ID, body and ordered attachments. A newly stored reply reopens a resolved conversation.
       security:
         - AgentBearer: []
       requestBody:
@@ -987,7 +1019,8 @@ paths:
               required: [client_message_id, body]
               properties:
                 client_message_id: { $ref: "#/components/schemas/Id" }
-                body: { type: string, minLength: 1, maxLength: 4000 }
+                body: { type: string, maxLength: 4000, description: Empty only with attachments. }
+                attachment_ids: { $ref: "./conversation-attachments.v1.yaml#/components/schemas/AttachmentIds" }
       responses:
         "200":
           description: The same reply was already stored.
@@ -1006,7 +1039,95 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The client message ID was already used by this agent with a different body.
+          description: The client message ID was already used by this agent with a different body or ordered attachments.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/conversations/{conversation_id}/timeline:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: listAgentTimeline
+      summary: Read a staff-only conversation timeline
+      description: Entries always appear from oldest to newest within a page. With no cursor or anchor, returns the newest page.
+      security:
+        - AgentBearer: []
+      parameters:
+        - name: cursor
+          in: query
+          description: An opaque directional cursor from the same conversation's previous or next page. Omit when using around.
+          schema: { type: string }
+        - name: around
+          in: query
+          description: Center the page on an internal note in this conversation. Omit when using cursor or around_message.
+          schema: { $ref: "#/components/schemas/Id" }
+        - name: around_message
+          in: query
+          description: Center the page on a public message in this conversation. Omit when using cursor or around.
+          schema: { $ref: "#/components/schemas/Id" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Public messages, internal notes, and assignment changes visible to authorized staff.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries, previous_cursor, next_cursor]
+                properties:
+                  entries:
+                    type: array
+                    items: { $ref: "#/components/schemas/AgentTimelineEntry" }
+                  previous_cursor: { type: [string, "null"] }
+                  next_cursor: { type: [string, "null"] }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+  /workspaces/{workspace_id}/conversations/{conversation_id}/notes:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    post:
+      operationId: createAgentInternalNote
+      summary: Write a staff-only note on an open or resolved conversation
+      description: Retry the same body and mention ranges with the same request ID. Each selected teammate other than the author receives one personal notification per note.
+      security:
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_request_id, body]
+              properties:
+                client_request_id: { $ref: "#/components/schemas/Id" }
+                body: { type: string, minLength: 1, maxLength: 4000 }
+                mentions:
+                  type: array
+                  description: Ranges use UTF-16 code units in the submitted body, reference the exact @email of each selected workspace user, and cannot overlap.
+                  items: { $ref: "#/components/schemas/AgentMentionSelection" }
+      responses:
+        "200":
+          $ref: "#/components/responses/AgentInternalNote"
+        "201":
+          $ref: "#/components/responses/AgentInternalNote"
+        "400":
+          $ref: "#/components/responses/InvalidJson"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The author reused the request ID in the same conversation with a different body or mention selections.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
@@ -1382,7 +1503,8 @@ paths:
               required: [client_message_id, body]
               properties:
                 client_message_id: { $ref: "#/components/schemas/Id" }
-                body: { type: string, minLength: 1, maxLength: 4000 }
+                body: { type: string, maxLength: 4000, description: Empty only with attachments. }
+                attachment_ids: { $ref: "./conversation-attachments.v1.yaml#/components/schemas/AttachmentIds" }
       responses:
         "200":
           description: A previously stored idempotent message.
@@ -1465,6 +1587,15 @@ components:
               available: { type: boolean }
               enabled: { type: boolean }
               masked_email: { type: [string, "null"] }
+    AgentInternalNote:
+      description: A newly created internal note or the result of retrying the same request.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [entry]
+            properties:
+              entry: { $ref: "#/components/schemas/AgentTimelineInternalNote" }
     AgentNotification:
       description: A notification for the authenticated agent.
       content:
@@ -1577,6 +1708,7 @@ components:
         id: { $ref: "#/components/schemas/Id" }
         name: { type: string }
         identity_source_id: { $ref: "#/components/schemas/NullableId" }
+        routing: { $ref: "./team-routing.v1.yaml#/components/schemas/InboxRouting" }
         customer_reply_notifications:
           type: object
           required: [configured, enabled, return_url]
@@ -1654,6 +1786,8 @@ components:
       enum: [open, resolved]
     Conversation:
       type: object
+      allOf:
+        - $ref: "./team-routing.v1.yaml#/components/schemas/AgentConversationRouting"
       required: [id, inbox_id, status, assignee_id, created_at, updated_at]
       properties:
         id:
@@ -1676,11 +1810,93 @@ components:
       allOf:
         - $ref: "#/components/schemas/Conversation"
         - type: object
-          required: [unread_count, last_customer_message_at, last_read_message_id]
+          required: [unread_count, last_customer_message_at, last_read_message_id, tags, last_message_preview]
           properties:
             unread_count: { type: integer, minimum: 0 }
             last_customer_message_at: { type: [string, "null"], format: date-time }
             last_read_message_id: { $ref: "#/components/schemas/NullableId" }
+            tags:
+              type: array
+              items: { $ref: "./conversation-tags.v1.yaml#/components/schemas/ConversationTag" }
+            last_message_preview:
+              type: [string, "null"]
+              description: Attachment label when the latest public message contains files and no text.
+            search_match:
+              type: object
+              required: [message_id, excerpt]
+              properties:
+                message_id: { $ref: "#/components/schemas/Id" }
+                excerpt: { type: string }
+    AgentTimelineEntry:
+      oneOf:
+        - $ref: "#/components/schemas/AgentTimelineMessage"
+        - $ref: "#/components/schemas/AgentTimelineInternalNote"
+        - $ref: "#/components/schemas/AgentTimelineAssignment"
+      discriminator:
+        propertyName: kind
+        mapping:
+          message: "#/components/schemas/AgentTimelineMessage"
+          internal_note: "#/components/schemas/AgentTimelineInternalNote"
+          assignment_changed: "#/components/schemas/AgentTimelineAssignment"
+    AgentTimelineUser:
+      type: object
+      required: [user_id, name]
+      properties:
+        user_id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+    AgentMentionSelection:
+      type: object
+      required: [user_id, start, end]
+      properties:
+        user_id: { $ref: "#/components/schemas/Id" }
+        start: { type: integer, minimum: 0 }
+        end:
+          type: integer
+          minimum: 1
+          description: Exclusive end of the selected range.
+    AgentTimelineMessage:
+      type: object
+      required: [id, kind, created_at, author, message]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        kind: { const: message }
+        created_at: { type: string, format: date-time }
+        author:
+          oneOf:
+            - $ref: "#/components/schemas/AgentTimelineUser"
+            - type: "null"
+        message: { $ref: "#/components/schemas/Message" }
+    AgentTimelineInternalNote:
+      type: object
+      required: [id, kind, created_at, author, body, mentions]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        kind: { const: internal_note }
+        created_at: { type: string, format: date-time }
+        author: { $ref: "#/components/schemas/AgentTimelineUser" }
+        body: { type: string }
+        mentions:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/AgentMentionSelection"
+              - $ref: "#/components/schemas/AgentTimelineUser"
+    AgentTimelineAssignment:
+      type: object
+      required: [id, kind, created_at, actor, previous_assignee, assignee]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        kind: { const: assignment_changed }
+        created_at: { type: string, format: date-time }
+        actor: { $ref: "./team-routing.v1.yaml#/components/schemas/RoutingActor" }
+        previous_assignee:
+          oneOf:
+            - $ref: "#/components/schemas/AgentTimelineUser"
+            - type: "null"
+        assignee:
+          oneOf:
+            - $ref: "#/components/schemas/AgentTimelineUser"
+            - type: "null"
     AgentNotification:
       type: object
       required: [id, conversation_id, type, created_at, read_at]
@@ -1689,7 +1905,10 @@ components:
         conversation_id: { $ref: "#/components/schemas/Id" }
         type:
           type: string
-          enum: [conversation_started, conversation_reopened, customer_message, conversation_assigned]
+          enum: [conversation_started, conversation_reopened, customer_message, conversation_assigned, conversation_mentioned, conversation_routed, conversation_unsnoozed]
+        timeline_entry_id:
+          description: Internal note ID for a conversation_mentioned notification. Use as the timeline's around parameter.
+          $ref: "#/components/schemas/Id"
         created_at: { type: string, format: date-time }
         read_at: { type: [string, "null"], format: date-time }
     BrowserPushSubscription:
@@ -1733,6 +1952,9 @@ components:
           type: integer
           minimum: 1
           description: Included when the agent requests position-ordered history.
+        attachments:
+          type: array
+          items: { $ref: "./conversation-attachments.v1.yaml#/components/schemas/Attachment" }
     MessageEnvelope:
       type: object
       required: [message]

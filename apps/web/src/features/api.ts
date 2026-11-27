@@ -15,11 +15,16 @@ export type Member = {
   role: string;
 };
 
+export type ConversationTag = { id: string; name: string; archived: boolean };
+
 export type Conversation = {
   id: string;
   inbox_id: string;
   status: "open" | "resolved";
   assignee_id: string | null;
+  team_id?: string | null;
+  snoozed_until?: string | null;
+  routing_timezone?: string;
   created_at: string;
   updated_at: string;
   last_message_at?: string | null;
@@ -29,7 +34,11 @@ export type Conversation = {
   unread_count?: number;
   channel?: string;
   customer_name?: string | null;
+  tags?: ConversationTag[];
+  search_match?: { message_id: string; excerpt: string };
 };
+
+export type MessageAttachment = { id: string; filename: string; content_type: string; byte_size: number; preview: boolean };
 
 export type Message = {
   id: string;
@@ -39,6 +48,23 @@ export type Message = {
   body: string;
   created_at: string;
   position?: number;
+  attachments?: MessageAttachment[];
+};
+
+type TimelineActor = { user_id: string; name: string };
+
+export type NoteMention = { user_id: string; start: number; end: number };
+
+export type TimelineEntry = { id: string; created_at: string } & (
+  | { kind: "message"; message: Message; author?: TimelineActor | null }
+  | { kind: "internal_note"; body: string; author: TimelineActor; mentions: (NoteMention & TimelineActor)[] }
+  | { kind: "assignment_changed"; actor: TimelineActor | { user_id: null; name: string }; previous_assignee: TimelineActor | null; assignee: TimelineActor | null }
+);
+
+export type TimelinePage = {
+  entries: TimelineEntry[];
+  previous_cursor: string | null;
+  next_cursor: string | null;
 };
 
 export class ApiError extends Error {

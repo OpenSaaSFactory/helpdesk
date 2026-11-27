@@ -1,0 +1,156 @@
+openapi: 3.1.0
+info:
+  title: Helpdesk Saved Replies
+  version: 1.0.0
+servers:
+  - url: /api/v1
+paths:
+  /workspaces/{workspace_id}/saved_replies:
+    parameters:
+      - $ref: "./helpdesk.v1.yaml#/components/parameters/WorkspaceId"
+    get:
+      operationId: getSavedReplies
+      summary: List the workspace's saved replies
+      description: Active templates are visible to current members. Select include_archived to see archived templates as a workspace administrator.
+      security:
+        - AgentBearer: []
+      parameters:
+        - { $ref: "./helpdesk.v1.yaml#/components/parameters/Limit" }
+        - name: q
+          in: query
+          description: Case-insensitive partial title or shortcut match. An exact shortcut sorts before the title and ID order.
+          schema: { type: string, maxLength: 120 }
+        - name: cursor
+          in: query
+          description: The opaque next cursor from the same member, workspace, query, and archived scope.
+          schema: { type: string }
+        - name: include_archived
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Saved replies sorted by title and ID after any exact shortcut match.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [saved_replies, next_cursor]
+                properties:
+                  saved_replies:
+                    type: array
+                    items: { $ref: "#/components/schemas/SavedReply" }
+                  next_cursor: { type: [string, "null"] }
+        "401": { $ref: "./helpdesk.v1.yaml#/components/responses/Unauthorized" }
+        "404": { $ref: "./helpdesk.v1.yaml#/components/responses/NotFound" }
+        "422": { $ref: "./helpdesk.v1.yaml#/components/responses/InvalidRequest" }
+    post:
+      operationId: createSavedReply
+      summary: Create a saved reply as a workspace administrator
+      security:
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewSavedReply"
+      responses:
+        "201": { $ref: "#/components/responses/SavedReply" }
+        "400": { $ref: "./helpdesk.v1.yaml#/components/responses/InvalidJson" }
+        "401": { $ref: "./helpdesk.v1.yaml#/components/responses/Unauthorized" }
+        "404": { $ref: "./helpdesk.v1.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./helpdesk.v1.yaml#/components/responses/Conflict" }
+        "422": { $ref: "./helpdesk.v1.yaml#/components/responses/InvalidRequest" }
+  /workspaces/{workspace_id}/saved_replies/{saved_reply_id}:
+    parameters:
+      - $ref: "./helpdesk.v1.yaml#/components/parameters/WorkspaceId"
+      - name: saved_reply_id
+        in: path
+        required: true
+        schema: { $ref: "./helpdesk.v1.yaml#/components/schemas/Id" }
+    get:
+      operationId: getSavedReply
+      summary: Get a saved reply's current version as a workspace administrator
+      security:
+        - AgentBearer: []
+      responses:
+        "200": { $ref: "#/components/responses/SavedReply" }
+        "401": { $ref: "./helpdesk.v1.yaml#/components/responses/Unauthorized" }
+        "404": { $ref: "./helpdesk.v1.yaml#/components/responses/NotFound" }
+    patch:
+      operationId: updateSavedReply
+      summary: Edit or archive a saved reply as a workspace administrator
+      description: Use the current version. A version conflict, duplicate shortcut, or archived resource returns 409.
+      security:
+        - AgentBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - allOf:
+                    - $ref: "#/components/schemas/SavedReplyFields"
+                    - type: object
+                      required: [version]
+                      properties:
+                        version: { type: integer, minimum: 0 }
+                      anyOf:
+                        - required: [name]
+                        - required: [shortcut]
+                        - required: [body]
+                  unevaluatedProperties: false
+                - type: object
+                  required: [version, archived]
+                  properties:
+                    version: { type: integer, minimum: 0 }
+                    archived: { const: true }
+                  additionalProperties: false
+      responses:
+        "200": { $ref: "#/components/responses/SavedReply" }
+        "400": { $ref: "./helpdesk.v1.yaml#/components/responses/InvalidJson" }
+        "401": { $ref: "./helpdesk.v1.yaml#/components/responses/Unauthorized" }
+        "404": { $ref: "./helpdesk.v1.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./helpdesk.v1.yaml#/components/responses/Conflict" }
+        "422": { $ref: "./helpdesk.v1.yaml#/components/responses/InvalidRequest" }
+components:
+  securitySchemes:
+    AgentBearer:
+      $ref: "./helpdesk.v1.yaml#/components/securitySchemes/AgentBearer"
+  responses:
+    SavedReply:
+      description: The saved reply and the current version.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [saved_reply]
+            properties:
+              saved_reply: { $ref: "#/components/schemas/SavedReply" }
+  schemas:
+    SavedReplyFields:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Title normalized to NFC and stored without leading or trailing whitespace.
+        shortcut:
+          type: string
+          pattern: '^[a-zA-Z0-9_-]{1,64}$'
+          description: The shortcut is stored in lowercase and reserved in the workspace after archival.
+        body: { type: string, minLength: 1, maxLength: 4000 }
+    NewSavedReply:
+      allOf:
+        - $ref: "#/components/schemas/SavedReplyFields"
+        - required: [name, shortcut, body]
+    SavedReply:
+      allOf:
+        - $ref: "#/components/schemas/NewSavedReply"
+        - type: object
+          required: [id, version, archived_at]
+          properties:
+            id: { $ref: "./helpdesk.v1.yaml#/components/schemas/Id" }
+            version: { type: integer, minimum: 0 }
+            archived_at: { type: [string, "null"], format: date-time }

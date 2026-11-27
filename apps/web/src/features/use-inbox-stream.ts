@@ -66,7 +66,9 @@ export function useInboxStream(token: string, workspaceId: string, sync: () => v
           socket.close();
         } else if (
           (frame.identifier === identifier &&
-            (frame.message?.type === "message.created" || frame.message?.type === "conversation.changed")) ||
+            (frame.message?.type === "message.created" || frame.message?.type === "conversation.changed" ||
+              frame.message?.type === "conversation.timeline_changed" || frame.message?.type === "conversation.tags_changed" ||
+              frame.message?.type === "workspace.tags_changed" || frame.message?.type === "workspace.routing_changed")) ||
           (frame.identifier === notificationIdentifier &&
             (frame.message?.type === "notification.changed" || frame.message?.type === "conversation.read_changed"))
         ) {

@@ -2,9 +2,13 @@ import { Copy, Inbox, KeyRound, Plus, RefreshCw, UserPlus } from "lucide-react";
 import { type FormEvent, useCallback, useId, useState } from "react";
 import { api, ApiError } from "./api";
 import { CustomerReplySettings, type CustomerReplySettingsValue } from "./customer-reply-settings";
+import { ConversationTagSettings } from "./conversation-tags";
+import { SavedReplySettings } from "./saved-reply-settings";
+import { TeamRoutingSettings } from "./team-routing-settings";
+import type { RoutingInbox } from "./team-routing";
 import { useInboxResource } from "./use-inbox-resource";
 
-type WebInbox = { id: string; name: string; identity_source_id?: string | null; customer_reply_notifications?: CustomerReplySettingsValue };
+type WebInbox = RoutingInbox & { identity_source_id?: string | null; customer_reply_notifications?: CustomerReplySettingsValue };
 type IdentitySource = { id: string; name: string };
 type IssuedIdentityKey = { identity_source: IdentitySource; signing_key: string };
 type Role = "admin" | "agent";
@@ -66,10 +70,11 @@ function CopyField({ label, value, inputTestId, buttonTestId, multiline = false 
   );
 }
 
-export function WorkspaceSettings({ workspaceId, token, expire }: {
+export function WorkspaceSettings({ workspaceId, token, expire, revision = 0 }: {
   workspaceId: string;
   token: string;
   expire: () => void;
+  revision?: number;
 }) {
   const base = `/workspaces/${encodeURIComponent(workspaceId)}`;
   const [inboxRevision, setInboxRevision] = useState(0);
@@ -274,6 +279,9 @@ export function WorkspaceSettings({ workspaceId, token, expire }: {
           })}
         </ul>
       </section>
+      <TeamRoutingSettings workspaceId={workspaceId} token={token} expire={expire} revision={revision}
+        inboxes={inboxes.value ?? []} reloadInboxes={() => setInboxRevision((value) => value + 1)} />
+      <ConversationTagSettings workspaceId={workspaceId} token={token} expire={expire} />
       <section className="channel-card" aria-labelledby="invitations-heading">
         <div className="settings-heading">
           <h2 id="invitations-heading">팀원 초대</h2>
@@ -361,6 +369,7 @@ export function WorkspaceSettings({ workspaceId, token, expire }: {
           ))}
         </ul>
       </section>
+      <SavedReplySettings workspaceId={workspaceId} token={token} expire={expire} />
     </div>
   );
 }

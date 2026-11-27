@@ -5,18 +5,22 @@ import { api, ApiError, type Conversation, conversationPath, type Member, type W
 import { HelpdeskBrand } from "./brand";
 import { ChannelPanel, channelPath } from "./channel-panel";
 import { ConversationDetail, visitorLabel } from "./conversation-detail";
+import { ConversationSearchFilters, TagBadges, useConversationTags } from "./conversation-tags";
+import type { TimelineLink } from "./conversation-timeline";
 import { type AgentNotification, agentNotificationsPath, NotificationsPanel, useAgentNotifications } from "./notifications-panel";
 import { useInboxPages } from "./use-inbox-pages";
+import { useTeamCatalog } from "./team-routing";
 import { useInboxResource } from "./use-inbox-resource";
 import { type ConnectionState, useInboxStream } from "./use-inbox-stream";
 import { WorkspaceSettings } from "./workspace-settings";
 
-type Status = "all" | "open" | "resolved";
+type Status = "all" | "open" | "snoozed" | "resolved";
 type Scope = "all" | "mine" | "unassigned";
 type View = "inbox" | "channel" | "settings" | "notifications";
 const STATUSES: { key: Status; label: string }[] = [
   { key: "all", label: "모든 상태" },
   { key: "open", label: "진행 중" },
+  { key: "snoozed", label: "보류" },
   { key: "resolved", label: "종료" },
 ];
 const SCOPES: { key: Scope; label: string }[] = [
@@ -53,9 +57,13 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
 }) {
   const [requestedWorkspace, setRequestedWorkspace] = useState(initialWorkspaceId ?? "");
   const [selectedId, setSelectedId] = useState("");
+  const [timelineLink, setTimelineLink] = useState<TimelineLink>();
+  const [search, setSearch] = useState("");
+  const [tagIds, setTagIds] = useState<string[]>([]);
   const [status, setStatus] = useState<Status>("all");
   const [scope, setScope] = useState<Scope>("all");
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [teamFilter, setTeamFilter] = useState("");
   const [mobileDetail, setMobileDetail] = useState(false);
   const [requestedView, setRequestedView] = useState<View>(startInSettings ? "settings" : "inbox");
   const [revision, setRevision] = useState(0);
@@ -71,6 +79,7 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
   const workspace = workspaces.value?.find((item) => item.id === requestedWorkspace) ?? workspaces.value?.[0];
   const workspaceId = workspace?.id ?? "";
   const connection = useInboxStream(token, workspaceId, refresh);
+  const teamCatalog = useTeamCatalog(workspaceId, token, revision, expire);
   const loadChannelAccess = useCallback(async (signal: AbortSignal) => {
     try {
       await api(channelPath(workspaceId) + "/actions?limit=1", { token, signal });
@@ -86,19 +95,25 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
   const showSettings = canManageWorkspace && requestedView === "settings";
   const showNotifications = requestedView === "notifications";
   const showInbox = !showSettings && !showChannel && !showNotifications;
+  const tags = useConversationTags(showInbox ? workspaceId : "", token, revision, expire);
 
   const loadConversations = useCallback(async (cursor: string | undefined, signal: AbortSignal) => {
     const query = new URLSearchParams({ view: scope, limit: "30" });
     if (status !== "all") query.set("status", status);
+    if (teamFilter) query.set("team_id", teamFilter);
     if (unreadOnly) query.set("unread", "true");
     if (cursor) query.set("cursor", cursor);
-    const page = await api<{ conversations: Conversation[]; next_cursor: string | null; unread_conversation_count: number }>(
-      conversationPath(workspaceId) + "?" + query, { token, signal },
-    );
+    type Page = { conversations: Conversation[]; next_cursor: string | null; unread_conversation_count: number };
+    const path = conversationPath(workspaceId);
+    const page = search || tagIds.length ? await api<Page>(`${path}/search?limit=30`, {
+      token, signal, method: "POST",
+      body: { view: scope, status: query.get("status") ?? undefined, team_id: query.get("team_id") ?? undefined,
+        unread: unreadOnly, cursor, search_query: search, tag_ids: tagIds },
+    }) : await api<Page>(`${path}?${query}`, { token, signal });
     return { items: page.conversations, cursor: page.next_cursor, unreadCount: page.unread_conversation_count };
-  }, [workspaceId, scope, status, unreadOnly, token]);
+  }, [workspaceId, scope, status, unreadOnly, teamFilter, token, search, tagIds]);
   const conversations = useInboxPages(
-    workspaceId ? [workspaceId, scope, status, unreadOnly].join("/") : "", revision, loadConversations, expire,
+    workspaceId ? JSON.stringify([workspaceId, scope, status, unreadOnly, teamFilter, search, tagIds]) : "", revision, loadConversations, expire,
   );
   const notifications = useAgentNotifications(workspaceId, token, revision, expire);
   const push = useAgentBrowserPush(token, email, expire);
@@ -134,19 +149,24 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
   function clearSelection() {
     focusDetail.current = "";
     setSelectedId("");
+    setTimelineLink(undefined);
     setMobileDetail(false);
   }
 
   function resetFilters() {
+    setTeamFilter("");
     setStatus("all");
     setScope("all");
     setUnreadOnly(false);
+    setSearch("");
+    setTagIds([]);
   }
 
-  const openConversationFromLink = useCallback((id: string) => {
-    focusDetail.current = id;
+  const openConversationFromLink = useCallback((id: string, noteId?: string | null) => {
+    focusDetail.current = noteId ? "" : id;
     resetFilters();
     setSelectedId(id);
+    setTimelineLink(noteId ? { id: noteId, kind: "internal_note" } : undefined);
     setMobileDetail(true);
     setRequestedView("inbox");
   }, []);
@@ -191,7 +211,7 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
         if (controller.signal.aborted) return;
         setRequestedWorkspace(targetWorkspace);
         setNotificationNotice("");
-        openConversationFromLink(notification.conversation_id);
+        openConversationFromLink(notification.conversation_id, notification.timeline_entry_id);
         finishLink();
         refresh();
       } catch (error) {
@@ -304,7 +324,7 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
         </header>
 
         {showSettings ? (
-          <WorkspaceSettings key={workspaceId} workspaceId={workspaceId} token={token} expire={expire} />
+          <WorkspaceSettings key={workspaceId} workspaceId={workspaceId} token={token} expire={expire} revision={revision} />
         ) : showChannel ? (
           <ChannelPanel key={workspaceId} workspaceId={workspaceId} token={token} expire={expire} />
         ) : showNotifications ? (
@@ -350,10 +370,30 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
                   `안 읽은 대화 ${conversations.unreadCount.toLocaleString("ko-KR")}건`}
               </span>
             </div>
+            {Boolean(teamCatalog.value?.teams.length) && (
+              <label className="inbox-team-filter">
+                <span>팀 대기열</span>
+                <select value={teamFilter} data-testid="inbox-team-filter" onChange={(event) => {
+                  const teamId = event.target.value;
+                  setTeamFilter(teamId);
+                  setScope(teamId ? "unassigned" : "all");
+                  setStatus(teamId ? "open" : "all");
+                  clearSelection();
+                }}>
+                  <option value="">모든 팀</option>
+                  <option value="none">팀 없음</option>
+                  {teamCatalog.value?.teams.map((team) => <option key={team.id} value={team.id}>{team.name}{team.archived_at ? " (보관)" : ""}</option>)}
+                </select>
+              </label>
+            )}
+            <ConversationSearchFilters search={search} selectedIds={tagIds} tags={tags.value} failed={Boolean(tags.failed)}
+              onSearch={(value) => { setSearch(value); clearSelection(); }}
+              onSelect={(ids) => { setTagIds(ids.sort()); clearSelection(); }} onRefresh={refresh} />
             {listError && <p className="list-notice" role="alert">상담함을 불러오지 못했습니다. 새로고침을 눌러 주세요.</p>}
             {(workspaces.loading || conversations.loading) && <p className="list-notice" role="status">대화를 불러오는 중입니다.</p>}
             {!listError && !workspaces.loading && !conversations.loading && visible.length === 0 && (
-              <p className="list-notice">{workspace ? "해당 상태의 대화가 없습니다." : "등록된 워크스페이스가 없습니다."}</p>
+              <p className="list-notice">{workspace ? search || tagIds.length ? "조건에 맞는 대화가 없습니다." :
+                "해당 상태의 대화가 없습니다." : "등록된 워크스페이스가 없습니다."}</p>
             )}
             <div className="conversation-items">
               <ul>
@@ -367,13 +407,16 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
                         onClick={() => {
                           focusDetail.current = "";
                           setSelectedId(conversation.id);
+                          const messageId = conversation.search_match?.message_id;
+                          setTimelineLink(messageId ? { id: messageId, kind: "message" } : undefined);
                           setMobileDetail(true);
                         }}>
                         <span className="visitor-avatar"><MessageCircle size={17} aria-hidden="true" /></span>
                         <span className="conversation-item-copy">
                           <span className="conversation-item-title">{conversation.customer_name || visitorLabel(conversation.id)}</span>
-                          <span className="conversation-preview">{conversation.last_message_preview ??
+                          <span className="conversation-preview">{conversation.search_match?.excerpt ?? conversation.last_message_preview ??
                             (conversation.status === "resolved" ? "종료된 대화" : "웹 채팅")}</span>
+                          <TagBadges tags={conversation.tags} />
                         </span>
                         <span className="conversation-item-meta">
                           <span className="conversation-item-time">{formatActivity(activity(conversation))}</span>
@@ -402,8 +445,8 @@ export function Inbox({ token, email, initialWorkspaceId, startInSettings, expir
 
           {selected ? (
             <ConversationDetail key={`${workspaceId}/${selected.id}`} conversation={selected} token={token} workspaceId={workspaceId}
-              members={members.value} revision={revision} refresh={refresh}
-              explicitlyOpened={selectedId === selected.id}
+              members={members.value} teams={teamCatalog.value?.teams} revision={revision} refresh={refresh}
+              explicitlyOpened={selectedId === selected.id} timelineLink={timelineLink} tagCatalog={tags.value}
               expire={expire} back={() => setMobileDetail(false)} openConversation={openConversationFromLink} />
           ) : (
             <section className="blank-detail" aria-label="대화 선택">

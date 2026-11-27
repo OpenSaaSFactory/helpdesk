@@ -44,6 +44,22 @@ Next.js가 최초 관리자 설정과 팀원 수락 화면을 제공한다. Rail
 
 웹 위젯이 상담별 이메일 수신 동의와 활동 상태를 Rails에 보낸다. PostgreSQL은 수신 설정, 고객 읽음 위치와 발송 기록을 보관한다. Sidekiq는 활동·읽음·동의 상태를 확인하고 선택형 SMTP로 인증 코드와 답변 이메일을 보낸다. 고객 복귀 화면은 받은 링크를 통해 해당 상담의 인증 경로를 안내한다. [고객 답변 알림](specs/customer-reply-notifications.md)
 
+## 내부 메모와 상담 인수인계
+
+PostgreSQL은 공개 메시지, 내부 메모와 멘션, 담당 변경 기록을 별도 레코드로 보관한다. 상담원 전용 API는 세 이력을 시간순으로 읽고, 멘션 알림이 가리키는 메모가 포함된 페이지를 조회한다. 내부 기록 갱신은 상담원용 실시간 구독에 전달한다. 고객 위젯과 이메일 복귀는 공개 메시지 조회 경로를 사용한다. [내부 메모와 상담 인수인계](specs/internal-notes-and-mentions.md)
+
+## 이미지와 파일 첨부
+
+Rails는 검증된 원본과 생성한 이미지 미리보기를 비공개 영속 볼륨에 저장한다. PostgreSQL에는 업로드의 세션 범위, 파일 메타데이터와 공개 메시지 연결을 기록한다. 콘솔과 위젯, 이메일 복귀 화면은 각자의 인증 세션으로 파일을 읽는다. 워커는 미사용 첨부와 만료된 업로드를 주기적으로 정리한다. [상담 이미지와 파일 첨부](specs/conversation-attachments.md)
+
+## 상담 분류와 응대
+
+Rails는 상담 태그와 저장 답변을 워크스페이스에 묶는다. 상담 검색은 현재 권한을 기준으로 고객 이름과 공개 메시지를 PostgreSQL에서 조회한다. 저장 답변은 상담원의 편집기에 일반 텍스트로 삽입되고, 내용은 상담원이 발송할 때 기존 메시지로 저장된다. [상담 태그와 검색](specs/conversation-tags-and-search.md) · [저장 답변](specs/saved-replies.md)
+
+## 팀 운영과 배정
+
+운영 목록은 공개 상담 상태에 팀과 보류 시각을 더해 대기열을 만든다. Rails는 상담함에 설정한 시간대로 운영 여부와 다음 시작 시각을 계산한다. Sidekiq는 도래한 보류 예약과 자동 배정 대기열을 처리한다. 수동 배정과 자동 배정은 같은 워크스페이스의 배정 상태를 동기화한다. [팀 배정·보류·운영시간](specs/team-routing-and-business-hours.md)
+
 ## 설계 근거와 계약
 
 - [런타임 책임과 배포 단위](adr/0001-runtime-boundaries.md)
@@ -52,4 +68,8 @@ Next.js가 최초 관리자 설정과 팀원 수락 화면을 제공한다. Rail
 - [회원 식별의 출처와 대화 권한 범위](adr/0004-customer-identity.md)
 - [상담원 읽음 위치와 개인 알림](adr/0005-agent-inbox-state-and-notifications.md)
 - [고객 답변 이메일과 상담 복귀](adr/0006-customer-reply-email.md)
+- [상담원 전용 이력과 멘션 알림](adr/0007-private-conversation-timeline.md)
+- [비공개 첨부 저장소와 메시지 연결](adr/0008-attachment-storage.md)
+- [워크스페이스 상담 태그와 공개 메시지 검색](adr/0009-conversation-search.md)
+- [팀 대기열과 보류·자동 배정](adr/0010-team-routing.md)
 - [HTTP API와 커넥터 계약](../contracts/README.md)
